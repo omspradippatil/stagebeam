@@ -510,13 +510,15 @@
 
       activeMediaCall = call;
 
-      const sdpTransform = (sdp) => enhanceVideoSdp(sdp, QUALITY_PRESETS.full);
-      // Answer receive-only with high-bitrate SDP transform (no local camera/mic)
-      call.answer(undefined, { sdpTransform });
+      // Receive-only answer with NO unsafe SDP mutation or concurrent codec race
+      call.answer();
 
       if (call.peerConnection) {
-        preferHighQualityVideoCodec(call.peerConnection);
-        applyReceiverPlayoutDelay(call.peerConnection, activePlayoutDelay);
+        call.peerConnection.addEventListener('connectionstatechange', () => {
+          if (call.peerConnection && call.peerConnection.connectionState === 'connected') {
+            applyReceiverPlayoutDelay(call.peerConnection, activePlayoutDelay);
+          }
+        });
       }
 
       call.on('stream', (remoteStream) => {
@@ -535,10 +537,12 @@
         }
       });
 
-      call.on('error', () => {
+      call.on('error', (err) => {
+        console.error('[StageBeam] Incoming stream error:', err);
         if (activeMediaCall === call) {
           activeMediaCall = null;
           updateLiveView(false);
+          showToast('Stream interrupted — waiting for presenter retry…');
         }
       });
     });
@@ -629,16 +633,11 @@
     if (data.type === 'offer') {
       const peerConn = createLocalPc();
       await peerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
-      preferHighQualityVideoCodec(peerConn);
       while (pendingCandidates.length > 0) {
         try { await peerConn.addIceCandidate(pendingCandidates.shift()); } catch {}
       }
       const answer = await peerConn.createAnswer();
-      const tunedAnswer = {
-        type: answer.type,
-        sdp: enhanceVideoSdp(answer.sdp, QUALITY_PRESETS.full),
-      };
-      await peerConn.setLocalDescription(tunedAnswer);
+      await peerConn.setLocalDescription(answer);
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'signal', data: { type: 'answer', sdp: peerConn.localDescription } }));
       }

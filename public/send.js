@@ -59,6 +59,10 @@
   let lastBytesSent = 0;
   let lastStatsTime = 0;
   let toastTimer = null;
+  let isIntentionalStop = false;
+  let streamRetryCount = 0;
+  let streamRetryTimer = null;
+  const MAX_STREAM_RETRIES = 3;
 
   // Local WebSocket Mode State
   let ws = null;
@@ -237,11 +241,18 @@
       enc.maxBitrate = preset.maxBitrate;
       enc.maxFramerate = preset.frameRate;
       enc.scaleResolutionDownBy = 1.0; // Never downscale resolution
-      enc.priority = 'high';
-      if ('networkPriority' in enc) enc.networkPriority = 'high';
       params.degradationPreference = 'maintain-resolution';
       await sender.setParameters(params);
-    } catch {}
+    } catch {
+      // Fallback with minimal universally-supported fields
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+        params.encodings[0].maxBitrate = preset.maxBitrate;
+        params.encodings[0].maxFramerate = preset.frameRate;
+        await sender.setParameters(params);
+      } catch {}
+    }
   }
 
   async function applyLivePresetConstraints(track, presetKey) {
@@ -318,16 +329,84 @@
     if (!pcObj) return;
     pcObj.addEventListener('connectionstatechange', () => {
       const state = pcObj.connectionState;
-      if (state === 'connected' && videoSender && track) {
-        applyEncodingParams(videoSender, track, selectedPreset);
+      if (state === 'connected') {
+        streamRetryCount = 0;
+        clearTimeout(streamRetryTimer);
+        if (videoSender && track) {
+          applyEncodingParams(videoSender, track, selectedPreset);
+        }
       } else if (state === 'failed') {
-        metricState.textContent = 'Failed';
-        showToast('Stream connection dropped. Click Share Screen to retry.');
+        metricState.textContent = 'Reconnecting…';
+        scheduleStreamRetry('WebRTC connection failed');
       } else if (state === 'connecting') {
         metricState.textContent = 'Connecting';
       } else if (state === 'disconnected') {
         metricState.textContent = 'Unstable';
       }
+    });
+  }
+
+  function scheduleStreamRetry(reason) {
+    if (isIntentionalStop || !localStream || !pairedCode) return;
+    if (mode !== 'cloud-peerjs') {
+      showToast(`${reason}. Click Share Screen to retry.`);
+      return;
+    }
+    if (streamRetryCount >= MAX_STREAM_RETRIES) {
+      showToast(`${reason}. Click Share Screen to retry.`);
+      return;
+    }
+    streamRetryCount += 1;
+    clearTimeout(streamRetryTimer);
+    showToast(`Connection blip — auto-retrying (${streamRetryCount}/${MAX_STREAM_RETRIES})…`);
+    streamRetryTimer = setTimeout(() => {
+      if (!isIntentionalStop && localStream && pairedCode && peer && peer.open) {
+        initiatePeerMediaCall();
+      }
+    }, 1800);
+  }
+
+  function initiatePeerMediaCall() {
+    if (!peer || !pairedCode || !localStream) return;
+    const videoTrack = localStream.getVideoTracks()[0];
+    if (!videoTrack) return;
+
+    if (peerMediaCall) {
+      const oldCall = peerMediaCall;
+      peerMediaCall = null;
+      try { oldCall.close(); } catch {}
+    }
+
+    const call = peer.call(`${PEER_PREFIX}${pairedCode}`, localStream);
+    peerMediaCall = call;
+
+    if (call && call.peerConnection) {
+      const pcObj = call.peerConnection;
+      videoSender = pcObj.getSenders().find((s) => s.track && s.track.kind === 'video') || null;
+      bindConnectionStateMonitor(pcObj, videoTrack);
+      // Apply high-quality bitrate & maintain-resolution strictly AFTER signaling stabilizes
+      pcObj.addEventListener('signalingstatechange', () => {
+        if (pcObj.signalingState === 'stable' && videoSender) {
+          applyEncodingParams(videoSender, videoTrack, selectedPreset);
+        }
+      });
+    }
+
+    call.on('close', () => {
+      if (peerMediaCall !== call) return;
+      peerMediaCall = null;
+      if (!isIntentionalStop && localStream) {
+        scheduleStreamRetry('Stream closed');
+      }
+    });
+
+    call.on('error', (err) => {
+      if (peerMediaCall !== call || isIntentionalStop) return;
+      console.error('[StageBeam] Media call error:', err);
+      const errType = err && err.type ? err.type : '';
+      if (errType === 'connection-closed') return;
+      const detail = err && err.message ? err.message : 'Stream interrupted';
+      scheduleStreamRetry(detail);
     });
   }
 
@@ -697,6 +776,8 @@
     }
 
     stopSharing({ notifyServer: false });
+    isIntentionalStop = false;
+    streamRetryCount = 0;
 
     localStream = capture.stream;
     const videoTrack = capture.videoTrack;
@@ -741,24 +822,10 @@
         showToast('Not paired with a projector.');
         return;
       }
-
-      const sdpTransform = (sdp) => enhanceVideoSdp(sdp, QUALITY_PRESETS[selectedPreset] || QUALITY_PRESETS.full);
-      peerMediaCall = peer.call(`${PEER_PREFIX}${pairedCode}`, localStream, { sdpTransform });
-
-      if (peerMediaCall && peerMediaCall.peerConnection) {
-        const pcObj = peerMediaCall.peerConnection;
-        preferHighQualityVideoCodec(pcObj);
-        videoSender = pcObj.getSenders().find((s) => s.track && s.track.kind === 'video') || null;
-        await applyEncodingParams(videoSender, videoTrack, selectedPreset);
-        bindConnectionStateMonitor(pcObj, videoTrack);
+      if (!peer.open && peer.disconnected) {
+        try { peer.reconnect(); } catch {}
       }
-
-      peerMediaCall.on('close', () => {
-        if (localStream) stopSharing({ notifyServer: false });
-      });
-      peerMediaCall.on('error', () => {
-        showToast('Stream interrupted. Click Share Screen to retry.');
-      });
+      initiatePeerMediaCall();
     }
 
     startStatsLoop();
@@ -790,6 +857,10 @@
   }
 
   function stopSharing({ notifyServer = true } = {}) {
+    isIntentionalStop = true;
+    clearTimeout(streamRetryTimer);
+    streamRetryTimer = null;
+    streamRetryCount = 0;
     stopStatsLoop();
     if (localStream) {
       localStream.getTracks().forEach((t) => t.stop());
@@ -803,8 +874,9 @@
       localPc = null;
     }
     if (peerMediaCall) {
-      try { peerMediaCall.close(); } catch {}
+      const oldCall = peerMediaCall;
       peerMediaCall = null;
+      try { oldCall.close(); } catch {}
     }
 
     updateSharingUI(false);

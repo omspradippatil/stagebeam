@@ -8,7 +8,7 @@
     { urls: 'stun:stun.cloudflare.com:3478' },
   ];
 
-  // Video quality presets (Full native resolution default)
+  // Video quality presets (Full native resolution default — safe high ceilings, never downscales)
   const QUALITY_PRESETS = {
     full: {
       label: 'Full Quality',
@@ -16,9 +16,7 @@
       width: null,
       height: null,
       frameRate: 30,
-      minBitrateKbps: 3500,
-      startBitrateKbps: 10000,
-      maxBitrate: 18_000_000,
+      maxBitrate: 12_000_000,
       contentHint: 'detail',
       degradationPreference: 'maintain-resolution',
       playoutDelaySec: 0.2,
@@ -29,9 +27,7 @@
       width: null,
       height: null,
       frameRate: 60,
-      minBitrateKbps: 5000,
-      startBitrateKbps: 15000,
-      maxBitrate: 28_000_000,
+      maxBitrate: 20_000_000,
       contentHint: 'motion',
       degradationPreference: 'maintain-resolution',
       playoutDelaySec: 0.16,
@@ -42,9 +38,7 @@
       width: 1920,
       height: 1080,
       frameRate: 30,
-      minBitrateKbps: 1500,
-      startBitrateKbps: 5000,
-      maxBitrate: 8_000_000,
+      maxBitrate: 6_000_000,
       contentHint: 'detail',
       degradationPreference: 'maintain-resolution',
       playoutDelaySec: 0.15,
@@ -55,9 +49,7 @@
       width: 1920,
       height: 1080,
       frameRate: 15,
-      minBitrateKbps: 1000,
-      startBitrateKbps: 3000,
-      maxBitrate: 5_000_000,
+      maxBitrate: 3_500_000,
       contentHint: 'detail',
       degradationPreference: 'maintain-resolution',
       playoutDelaySec: 0.25,
@@ -144,15 +136,12 @@
   }
 
   /**
-   * Inject SDP bandwidth hints so WebRTC starts at high bitrate immediately
-   * and maintains crisp native resolution instead of starting blurry at 300 kbps.
+   * Safe standards-compliant SDP bandwidth ceiling inside m=video only.
+   * Never mutates a=fmtp lines so WebRTC negotiation cannot fail across codecs/browsers.
    */
   function enhanceVideoSdp(sdp, preset) {
     if (!sdp || !preset) return sdp;
-    const maxKbps = Math.max(1000, Math.round((preset.maxBitrate || 18_000_000) / 1000));
-    const minKbps = preset.minBitrateKbps || 2000;
-    const startKbps = preset.startBitrateKbps || Math.round(maxKbps * 0.6);
-
+    const maxKbps = Math.max(1000, Math.round((preset.maxBitrate || 12_000_000) / 1000));
     const lines = sdp.split('\r\n');
     const out = [];
     let inVideoSection = false;
@@ -170,37 +159,17 @@
       if (line.startsWith('m=') && !line.startsWith('m=video')) {
         inVideoSection = false;
       }
-
       if (inVideoSection && line.startsWith('b=AS:')) {
         out.push(`b=AS:${maxKbps}`);
         addedBandwidth = true;
         continue;
       }
-      if (inVideoSection && line.startsWith('b=TIAS:')) {
-        out.push(`b=TIAS:${maxKbps * 1000}`);
-        continue;
-      }
-
       if (inVideoSection && line.startsWith('c=IN ') && !addedBandwidth) {
         out.push(line);
         out.push(`b=AS:${maxKbps}`);
         addedBandwidth = true;
         continue;
       }
-
-      if (inVideoSection && line.startsWith('a=fmtp:')) {
-        // Skip RTX / ulpfec / red lines; tune primary video codec fmtp
-        if (
-          !/apt=/i.test(line) &&
-          !/x-google-max-bitrate/i.test(line)
-        ) {
-          const suffix =
-            `;x-google-min-bitrate=${minKbps};x-google-start-bitrate=${startKbps};x-google-max-bitrate=${maxKbps}`;
-          out.push(line + suffix);
-          continue;
-        }
-      }
-
       out.push(line);
     }
 
