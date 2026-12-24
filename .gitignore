@@ -1,5 +1,6 @@
 certs/
 node_modules/
+worker/.wrangler/
 .vercel/
 .DS_Store
 *.log

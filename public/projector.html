@@ -8,12 +8,14 @@
     <meta name="theme-color" content="#000000" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="stylesheet" href="/styles.css?v=3" />
+    <link rel="stylesheet" href="/styles.css?v=6" />
   </head>
   <body class="projector-body">
     <main class="projector-stage" id="stage">
       <!-- Fullscreen incoming screen stream (strictly muted / video-only) -->
       <video id="remoteVideo" autoplay playsinline muted disablepictureinpicture disableremoteplayback></video>
+      <!-- Fullscreen WSS Relay canvas fallback (when direct P2P is blocked by firewall/hotspot) -->
+      <canvas id="relayCanvas" aria-label="Relayed projector screen"></canvas>
 
       <!-- Blank curtain controlled remotely by the Control PC -->
       <div class="blank-curtain" id="blankCurtain" aria-live="polite">
@@ -163,8 +165,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="/vendor/qrcode.js"></script>
-    <script src="/vendor/peerjs.min.js"></script>
-    <script src="/common.js?v=5"></script>
-    <script src="/projector.js?v=5"></script>
+    <script src="/common.js?v=6"></script>
+    <script src="/projector.js?v=6"></script>
   </body>
 </html>

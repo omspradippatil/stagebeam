@@ -1,14 +1,14 @@
 (() => {
   'use strict';
 
-  const PEER_PREFIX = 'stagebeam-v2-';
+  const DEFAULT_RELAY_WS_URL = 'wss://stagebeam-relay.omspradippatil.workers.dev/ws';
   const DEFAULT_ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun.cloudflare.com:3478' },
   ];
 
-  // Video quality presets (Full native resolution default — safe high ceilings, never downscales)
+  // Video quality presets (Full native resolution default)
   const QUALITY_PRESETS = {
     full: {
       label: 'Full Quality',
@@ -20,6 +20,9 @@
       contentHint: 'detail',
       degradationPreference: 'maintain-resolution',
       playoutDelaySec: 0.2,
+      relayFps: 8,
+      relayQuality: 0.86,
+      relaySkipStatic: false,
     },
     ultra: {
       label: 'Full Ultra 60',
@@ -31,6 +34,9 @@
       contentHint: 'motion',
       degradationPreference: 'maintain-resolution',
       playoutDelaySec: 0.16,
+      relayFps: 15,
+      relayQuality: 0.78,
+      relaySkipStatic: false,
     },
     balanced: {
       label: 'Balanced 1080p',
@@ -42,6 +48,9 @@
       contentHint: 'detail',
       degradationPreference: 'maintain-resolution',
       playoutDelaySec: 0.15,
+      relayFps: 10,
+      relayQuality: 0.76,
+      relaySkipStatic: false,
     },
     sharp: {
       label: 'Sharp Text',
@@ -53,6 +62,9 @@
       contentHint: 'detail',
       degradationPreference: 'maintain-resolution',
       playoutDelaySec: 0.25,
+      relayFps: 4,
+      relayQuality: 0.9,
+      relaySkipStatic: true,
     },
   };
 
@@ -63,11 +75,9 @@
       return await res.json();
     } catch {
       return {
-        mode: 'cloud-peerjs',
+        mode: 'hybrid-ws',
         httpsEnabled: location.protocol === 'https:',
-        signalingHost: '0.peerjs.com',
-        signalingPort: 443,
-        signalingPath: '/',
+        relayWsUrl: DEFAULT_RELAY_WS_URL,
         iceServers: DEFAULT_ICE_SERVERS,
         lanIps: [],
       };
@@ -79,11 +89,6 @@
       info && Array.isArray(info.iceServers) && info.iceServers.length > 0
         ? [...info.iceServers]
         : [...DEFAULT_ICE_SERVERS];
-
-    // NOTE: PeerJS's legacy eu-0/us-0.turn.peerjs.com servers return 701 DNS errors.
-    // Use verified Google + Cloudflare STUN by default, plus custom TURN_URL env vars when set.
-    // Do NOT set iceCandidatePoolSize / bundlePolicy / rtcpMuxPolicy — they stall
-    // PeerJS's secondary MediaConnection ICE checks in Chromium.
     return { iceServers };
   }
 
@@ -97,8 +102,8 @@
   }
 
   /**
-   * Prefer hardware-friendly sharp codecs (H264 / VP9 / AV1) over VP8
-   * to dramatically reduce lag and preserve fine text clarity.
+   * Prefer hardware-friendly sharp video codecs (H.264 High / VP9 / AV1)
+   * strictly BEFORE createOffer().
    */
   function preferHighQualityVideoCodec(pc) {
     if (!pc || typeof pc.getTransceivers !== 'function') return;
@@ -108,72 +113,64 @@
     const caps = RTCRtpSender.getCapabilities('video');
     if (!caps || !Array.isArray(caps.codecs) || caps.codecs.length === 0) return;
 
-    const preferenceOrder = ['video/h264', 'video/vp9', 'video/av1', 'video/vp8'];
+    const order = ['video/h264', 'video/vp9', 'video/av1', 'video/vp8'];
     const rank = (codec) => {
       const mime = (codec.mimeType || '').toLowerCase();
-      const idx = preferenceOrder.indexOf(mime);
+      const idx = order.indexOf(mime);
       if (idx === -1) return 99;
-      // Within H264, prefer High/Constrained High profile for crisp screen text
       if (mime === 'video/h264' && /profile-level-id=64|profile-level-id=42e0/i.test(codec.sdpFmtpLine || '')) {
         return idx - 0.5;
       }
       return idx;
     };
-
     const sorted = [...caps.codecs].sort((a, b) => rank(a) - rank(b));
-    pc.getTransceivers().forEach((transceiver) => {
+
+    pc.getTransceivers().forEach((t) => {
       const isVideo =
-        (transceiver.sender && transceiver.sender.track && transceiver.sender.track.kind === 'video') ||
-        (transceiver.receiver && transceiver.receiver.track && transceiver.receiver.track.kind === 'video');
-      if (isVideo && typeof transceiver.setCodecPreferences === 'function') {
+        (t.sender && t.sender.track && t.sender.track.kind === 'video') ||
+        (t.receiver && t.receiver.track && t.receiver.track.kind === 'video');
+      if (isVideo && typeof t.setCodecPreferences === 'function') {
         try {
-          transceiver.setCodecPreferences(sorted);
-        } catch {
-          // Ignore unsupported codec preference errors
-        }
+          t.setCodecPreferences(sorted);
+        } catch {}
       }
     });
   }
 
-  /**
-   * Safe standards-compliant SDP bandwidth ceiling inside m=video only.
-   * Never mutates a=fmtp lines so WebRTC negotiation cannot fail across codecs/browsers.
-   */
-  function enhanceVideoSdp(sdp, preset) {
-    if (!sdp || !preset) return sdp;
-    const maxKbps = Math.max(1000, Math.round((preset.maxBitrate || 12_000_000) / 1000));
-    const lines = sdp.split('\r\n');
-    const out = [];
-    let inVideoSection = false;
-    let addedBandwidth = false;
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-
-      if (line.startsWith('m=video')) {
-        inVideoSection = true;
-        addedBandwidth = false;
-        out.push(line);
-        continue;
-      }
-      if (line.startsWith('m=') && !line.startsWith('m=video')) {
-        inVideoSection = false;
-      }
-      if (inVideoSection && line.startsWith('b=AS:')) {
-        out.push(`b=AS:${maxKbps}`);
-        addedBandwidth = true;
-        continue;
-      }
-      if (inVideoSection && line.startsWith('c=IN ') && !addedBandwidth) {
-        out.push(line);
-        out.push(`b=AS:${maxKbps}`);
-        addedBandwidth = true;
-        continue;
-      }
-      out.push(line);
+  function buildWsUrl(info, role, code, takeover) {
+    if (info && info.mode === 'local-ws') {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${proto}//${location.host}/ws`;
     }
+    const base = (info && info.relayWsUrl) || DEFAULT_RELAY_WS_URL;
+    const params = new URLSearchParams({ role });
+    if (code) params.set('code', code);
+    if (takeover) params.set('takeover', '1');
+    return `${base}?${params.toString()}`;
+  }
 
-    return out.join('\r\n');
+  // Binary relay frame codec: [4B uint32 seq][2B uint16 width][2B uint16 height][image bytes...]
+  const RELAY_HEADER_BYTES = 8;
+
+  function encodeRelayFrame(seq, width, height, imageBytes) {
+    const out = new Uint8Array(RELAY_HEADER_BYTES + imageBytes.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, seq >>> 0, true);
+    view.setUint16(4, Math.min(65535, width), true);
+    view.setUint16(6, Math.min(65535, height), true);
+    out.set(imageBytes, RELAY_HEADER_BYTES);
+    return out;
+  }
+
+  function decodeRelayFrame(arrayBuffer) {
+    if (!arrayBuffer || arrayBuffer.byteLength <= RELAY_HEADER_BYTES) return null;
+    const view = new DataView(arrayBuffer);
+    return {
+      seq: view.getUint32(0, true),
+      width: view.getUint16(4, true),
+      height: view.getUint16(6, true),
+      payload: arrayBuffer.slice(RELAY_HEADER_BYTES),
+    };
   }
 
   function setupMobileNav() {
@@ -192,10 +189,7 @@
       drawer.classList.toggle('is-open', !open);
     });
 
-    drawer.querySelectorAll('a').forEach((link) => {
-      link.addEventListener('click', closeDrawer);
-    });
-
+    drawer.querySelectorAll('a').forEach((link) => link.addEventListener('click', closeDrawer));
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeDrawer();
     });
@@ -219,13 +213,15 @@
   }
 
   window.StageBeam = {
-    PEER_PREFIX,
+    DEFAULT_RELAY_WS_URL,
     ICE_SERVERS: DEFAULT_ICE_SERVERS,
     QUALITY_PRESETS,
     fetchServerInfo,
     buildRtcConfig,
+    buildWsUrl,
     generateSixDigitCode,
     preferHighQualityVideoCodec,
-    enhanceVideoSdp,
+    encodeRelayFrame,
+    decodeRelayFrame,
   };
 })();

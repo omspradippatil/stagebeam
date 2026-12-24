@@ -8,7 +8,7 @@
     <meta name="theme-color" content="#2563eb" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="stylesheet" href="/styles.css?v=3" />
+    <link rel="stylesheet" href="/styles.css?v=6" />
   </head>
   <body class="page-shell ambient-bg">
     <header class="site-header">
@@ -130,6 +130,15 @@
             </svg>
             <span>Disconnect</span>
           </button>
+        </div>
+
+        <div class="transport-row" role="group" aria-label="Connection mode">
+          <span class="transport-label">Connection mode</span>
+          <div class="transport-pills" role="radiogroup" aria-label="Hybrid transport mode">
+            <button type="button" class="transport-pill is-active" data-transport="auto" role="radio" aria-checked="true">Auto (Hybrid)</button>
+            <button type="button" class="transport-pill" data-transport="p2p" role="radio" aria-checked="false">Direct P2P</button>
+            <button type="button" class="transport-pill" data-transport="relay" role="radio" aria-checked="false">Cloud Relay</button>
+          </div>
         </div>
 
         <div class="quality-group" id="qualityGroup">
@@ -297,8 +306,7 @@
     </footer>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="/vendor/peerjs.min.js"></script>
-    <script src="/common.js?v=5"></script>
-    <script src="/send.js?v=5"></script>
+    <script src="/common.js?v=6"></script>
+    <script src="/send.js?v=6"></script>
   </body>
 </html>

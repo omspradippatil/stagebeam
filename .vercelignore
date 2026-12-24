@@ -1,4 +1,5 @@
 certs/
+worker/
 server.js
 README.md
 package.json
