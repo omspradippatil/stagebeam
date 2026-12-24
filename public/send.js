@@ -482,6 +482,11 @@
         clearPairingTimers();
         connectingCode = '';
         connectBtn.disabled = false;
+        if (peerDataConn) {
+          const oldConn = peerDataConn;
+          peerDataConn = null;
+          try { oldConn.close(); } catch {}
+        }
         setCodeError(
           'No projector found for that code. Check the 6-digit code and keep the Projector page open.',
           false
@@ -539,21 +544,26 @@
       });
 
       const timer = setTimeout(() => {
+        peer.off('open', onOpen);
+        peer.off('error', onInitError);
         reject(new Error('Timed out connecting to signaling server. Check your internet and try again.'));
       }, 12000);
 
-      peer.once('open', () => {
+      const onOpen = () => {
         clearTimeout(timer);
+        peer.off('error', onInitError);
         resolve(peer);
-      });
+      };
 
-      peer.once('error', (err) => {
+      const onInitError = (err) => {
+        if (err && err.type === 'peer-unavailable') return;
         clearTimeout(timer);
-        if (err && err.type !== 'peer-unavailable') {
-          reject(new Error('Could not connect to signaling server. Check your network and try again.'));
-        }
-      });
+        peer.off('open', onOpen);
+        reject(new Error('Could not connect to signaling server. Check your network and try again.'));
+      };
 
+      peer.once('open', onOpen);
+      peer.on('error', onInitError);
       peer.on('error', handlePeerGlobalError);
     });
   }
