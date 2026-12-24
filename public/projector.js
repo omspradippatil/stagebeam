@@ -271,27 +271,35 @@
   // Relay Canvas Decoder (Firewall-Safe Hybrid Fallback over WSS Port 443)
   // ---------------------------------------------------------------------------
 
+  function detectImageMime(arrayBuffer) {
+    const u8 = new Uint8Array(arrayBuffer);
+    if (u8.length >= 4 && u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46) {
+      return 'image/webp';
+    }
+    if (u8.length >= 3 && u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    if (u8.length >= 4 && u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4e && u8[3] === 0x47) {
+      return 'image/png';
+    }
+    return 'image/jpeg';
+  }
+
   async function handleBinaryRelayFrame(data) {
     const ab = data instanceof Blob ? await data.arrayBuffer() : data;
     const frame = decodeRelayFrame(ab);
     if (!frame) return;
 
     if (relayDecoding) {
-      // Ack immediately so sender stays responsive without piling up memory
       sendJson({ type: 'relay-ack', seq: frame.seq });
       return;
     }
 
     relayDecoding = true;
     try {
-      const blob = new Blob([frame.payload], { type: 'image/webp' });
-      let bitmap;
-      try {
-        bitmap = await createImageBitmap(blob);
-      } catch {
-        const jpgBlob = new Blob([frame.payload], { type: 'image/jpeg' });
-        bitmap = await createImageBitmap(jpgBlob);
-      }
+      const mime = detectImageMime(frame.payload);
+      const blob = new Blob([frame.payload], { type: mime });
+      const bitmap = await createImageBitmap(blob);
 
       if (relayCanvas.width !== bitmap.width || relayCanvas.height !== bitmap.height) {
         relayCanvas.width = bitmap.width;
@@ -300,13 +308,14 @@
       relayCtx.drawImage(bitmap, 0, 0);
       bitmap.close();
 
+      // Only reveal relay canvas AFTER real pixels have been painted!
       if (!isLive || activeTransport !== 'relay' || !relayCanvas.classList.contains('is-visible')) {
         setStatus('live', 'Receiving (Cloud Relay)');
         updateLiveView(true, 'relay');
       }
       updateResolutionLabel(relayCanvas.width, relayCanvas.height, 'Relay');
-    } catch {
-      // Ignore corrupt frame
+    } catch (err) {
+      console.error('[StageBeam] Relay decode error:', err);
     } finally {
       relayDecoding = false;
       sendJson({ type: 'relay-ack', seq: frame.seq });
@@ -363,10 +372,21 @@
       remoteVideo.srcObject = stream;
       remoteVideo.muted = true;
       applyReceiverPlayoutDelay(pc, activePlayoutDelay);
-      remoteVideo.play().catch(() => {});
 
-      setStatus('live', 'Receiving (Direct P2P)');
-      updateLiveView(true, 'p2p');
+      // Show standby note until real decoded video frames arrive (prevents black screen flash!)
+      pairingNoteText.textContent = 'Control PC started sharing — loading video stream…';
+      setStatus('waiting', 'Connecting stream…');
+
+      const revealWhenReady = () => {
+        if (remoteVideo.videoWidth > 0 && remoteVideo.videoHeight > 0 && activeTransport === 'p2p') {
+          setStatus('live', 'Receiving (Direct P2P)');
+          updateLiveView(true, 'p2p');
+          updateResolutionLabel(remoteVideo.videoWidth, remoteVideo.videoHeight, 'P2P');
+        }
+      };
+      remoteVideo.addEventListener('loadeddata', revealWhenReady, { once: true });
+      remoteVideo.addEventListener('playing', revealWhenReady, { once: true });
+      remoteVideo.play().catch(() => {});
 
       event.track.addEventListener('ended', () => {
         if (activeTransport === 'p2p') {
@@ -485,11 +505,16 @@
           if (msg.transport === 'relay') {
             closePeerConnection({ keepRelay: true });
             activeTransport = 'relay';
-            setStatus('live', 'Receiving (Cloud Relay)');
-            if (isLive) updateLiveView(true, 'relay');
+            setStatus('waiting', 'Switching to Cloud Relay…');
+            pairingNoteText.textContent = 'Direct P2P blocked — receiving via Cloud Relay…';
+            // Only swap to relayCanvas if it already has painted frames!
+            if (relayCanvas.width > 0 && relayCanvas.height > 0) {
+              setStatus('live', 'Receiving (Cloud Relay)');
+              updateLiveView(true, 'relay');
+            }
           } else {
             activeTransport = 'p2p';
-            if (isLive && remoteVideo.srcObject) updateLiveView(true, 'p2p');
+            if (isLive && remoteVideo.videoWidth > 0) updateLiveView(true, 'p2p');
           }
           break;
 

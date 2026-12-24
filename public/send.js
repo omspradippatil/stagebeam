@@ -571,6 +571,48 @@
     return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
   }
 
+  /**
+   * Encode the current frame so it ALWAYS fits safely under Cloudflare Durable Object's
+   * 1 MB WebSocket frame cap — never silently dropping detailed 1080p/4K screens to black!
+   */
+  async function encodeSafeRelayFrame(sourceVideo, targetQuality) {
+    const srcW = sourceVideo.videoWidth;
+    const srcH = sourceVideo.videoHeight;
+    if (!srcW || !srcH) return null;
+
+    const MAX_BYTES = 920 * 1024;
+    // Cap very large Retina/4K relay frames at 1920px wide for fast smooth delivery;
+    // Direct P2P WebRTC still sends 100% native 4K with zero limit.
+    const baseScale = srcW > 1920 ? 1920 / srcW : 1.0;
+
+    const attempts = [
+      { scale: baseScale, type: 'image/webp', quality: targetQuality },
+      { scale: baseScale, type: 'image/jpeg', quality: Math.min(0.84, targetQuality) },
+      { scale: baseScale, type: 'image/jpeg', quality: 0.65 },
+      { scale: baseScale * 0.75, type: 'image/jpeg', quality: 0.68 },
+      { scale: baseScale * 0.55, type: 'image/jpeg', quality: 0.6 },
+    ];
+
+    for (const step of attempts) {
+      const w = Math.max(320, Math.round(srcW * step.scale));
+      const h = Math.max(180, Math.round(srcH * step.scale));
+      if (relayCanvas.width !== w || relayCanvas.height !== h) {
+        relayCanvas.width = w;
+        relayCanvas.height = h;
+      }
+      relayCtx.imageSmoothingEnabled = true;
+      relayCtx.imageSmoothingQuality = 'high';
+      relayCtx.drawImage(sourceVideo, 0, 0, w, h);
+
+      const blob = await canvasToBlob(relayCanvas, step.type, step.quality);
+      if (blob && blob.size > 0 && blob.size <= MAX_BYTES) {
+        return { blob, w, h };
+      }
+    }
+
+    return null;
+  }
+
   function startRelayStream() {
     if (!localStream || !ws || ws.readyState !== WebSocket.OPEN) return;
     closePeerConnection();
@@ -595,54 +637,47 @@
       const preset = QUALITY_PRESETS[selectedPreset] || QUALITY_PRESETS.full;
       const targetInterval = Math.round(1000 / (preset.relayFps || 8));
 
+      // Keep localPreview actively playing so drawImage never captures empty/black frames
+      if (localPreview.paused && localStream) {
+        localPreview.play().catch(() => {});
+      }
+
       if (
         !relayInFlight &&
         ws &&
         ws.readyState === WebSocket.OPEN &&
         ws.bufferedAmount < 512 * 1024 &&
+        localPreview.readyState >= 2 &&
         localPreview.videoWidth > 0 &&
         localPreview.videoHeight > 0
       ) {
         if (!preset.relaySkipStatic || hasFrameChanged()) {
-          const w = localPreview.videoWidth;
-          const h = localPreview.videoHeight;
-          if (relayCanvas.width !== w || relayCanvas.height !== h) {
-            relayCanvas.width = w;
-            relayCanvas.height = h;
-          }
-          relayCtx.drawImage(localPreview, 0, 0, w, h);
-
-          // Adaptive quality if single frame nears Cloudflare DO 1 MB limit — keeps full resolution!
-          let q = preset.relayQuality || 0.86;
-          let blob = await canvasToBlob(relayCanvas, 'image/webp', q);
-          if (blob && blob.size > 900 * 1024) {
-            blob = await canvasToBlob(relayCanvas, 'image/webp', 0.68);
-          }
-          if (blob && blob.size > 900 * 1024) {
-            blob = await canvasToBlob(relayCanvas, 'image/jpeg', 0.62);
-          }
-
-          if (blob && blob.size <= 980 * 1024 && relayActive && ws.readyState === WebSocket.OPEN) {
-            const bytes = new Uint8Array(await blob.arrayBuffer());
+          const encoded = await encodeSafeRelayFrame(localPreview, preset.relayQuality || 0.86);
+          if (encoded && relayActive && ws.readyState === WebSocket.OPEN) {
+            const bytes = new Uint8Array(await encoded.blob.arrayBuffer());
             relaySeq += 1;
-            const packet = encodeRelayFrame(relaySeq, w, h, bytes);
+            const packet = encodeRelayFrame(relaySeq, encoded.w, encoded.h, bytes);
             relayInFlight = true;
             clearTimeout(relayAckTimer);
             relayAckTimer = setTimeout(() => { relayInFlight = false; }, 2200);
             ws.send(packet);
 
+            const codecTag = encoded.blob.type === 'image/jpeg' ? 'JPEG' : 'WebP';
             relayBytesWindow += packet.byteLength;
             relayFramesWindow += 1;
             const now = performance.now();
             const dt = (now - relayWindowStart) / 1000;
-            if (dt >= 1.0) {
-              metricRes.textContent = `${w}×${h}`;
-              metricFps.textContent = `${Math.round(relayFramesWindow / dt)} fps`;
-              metricBitrate.textContent = `${((relayBytesWindow * 8) / dt / 1_000_000).toFixed(1)} Mbps`;
-              metricState.textContent = 'WebP · Relay';
-              relayBytesWindow = 0;
-              relayFramesWindow = 0;
-              relayWindowStart = now;
+            if (dt >= 1.0 || relaySeq === 1) {
+              const safeDt = Math.max(dt, 0.2);
+              metricRes.textContent = `${encoded.w}×${encoded.h}`;
+              metricFps.textContent = `${Math.max(1, Math.round(relayFramesWindow / safeDt))} fps`;
+              metricBitrate.textContent = `${((relayBytesWindow * 8) / safeDt / 1_000_000).toFixed(1)} Mbps`;
+              metricState.textContent = `${codecTag} · Relay`;
+              if (dt >= 1.0) {
+                relayBytesWindow = 0;
+                relayFramesWindow = 0;
+                relayWindowStart = now;
+              }
             }
           }
         }
