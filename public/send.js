@@ -540,6 +540,7 @@
         port,
         path,
         secure: true,
+        pingInterval: 5000,
         config: rtcConfig,
       });
 

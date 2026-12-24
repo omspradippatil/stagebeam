@@ -418,6 +418,7 @@
       port,
       path,
       secure: true,
+      pingInterval: 5000,
       config: rtcConfig,
     });
 
@@ -429,13 +430,18 @@
       pairingNoteText.textContent = 'Waiting for a Control PC to enter this code…';
       setStatus('waiting', 'Waiting for Control PC');
 
-      // Keep signaling socket healthy while projector sits idle
+      // Actively detect silent socket drops on cloud signaling and reconnect
       clearInterval(peerHeartbeatTimer);
       peerHeartbeatTimer = setInterval(() => {
-        if (peer && !peer.destroyed && peer.disconnected) {
+        if (!peer || peer.destroyed) return;
+        const socketClosed =
+          peer.socket &&
+          typeof peer.socket._wsOpen === 'function' &&
+          !peer.socket._wsOpen();
+        if (peer.disconnected || socketClosed) {
           try { peer.reconnect(); } catch {}
         }
-      }, 15000);
+      }, 10000);
     });
 
     peer.on('connection', (conn) => {

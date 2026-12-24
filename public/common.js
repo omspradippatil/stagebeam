@@ -77,14 +77,25 @@
   function buildRtcConfig(info) {
     const iceServers =
       info && Array.isArray(info.iceServers) && info.iceServers.length > 0
-        ? info.iceServers
-        : DEFAULT_ICE_SERVERS;
-    return {
-      iceServers,
-      iceCandidatePoolSize: 8,
-      bundlePolicy: 'max-bundle',
-      rtcpMuxPolicy: 'require',
-    };
+        ? [...info.iceServers]
+        : [...DEFAULT_ICE_SERVERS];
+
+    // Keep PeerJS built-in TURN relays when no custom TURN env vars are configured
+    const hasTurn = iceServers.some((s) => {
+      const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+      return urls.some((u) => typeof u === 'string' && u.toLowerCase().startsWith('turn'));
+    });
+    if (!hasTurn && (!info || info.mode !== 'local-ws')) {
+      iceServers.push({
+        urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
+        username: 'peerjs',
+        credential: 'peerjsp',
+      });
+    }
+
+    // Do NOT set iceCandidatePoolSize / bundlePolicy / rtcpMuxPolicy — they stall
+    // PeerJS's secondary MediaConnection ICE checks in Chromium.
+    return { iceServers };
   }
 
   function generateSixDigitCode() {
