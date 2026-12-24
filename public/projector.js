@@ -1,7 +1,15 @@
 (() => {
   'use strict';
 
-  const { PEER_PREFIX, ICE_SERVERS, fetchServerInfo, generateSixDigitCode } = window.StageBeam;
+  const {
+    PEER_PREFIX,
+    QUALITY_PRESETS,
+    fetchServerInfo,
+    buildRtcConfig,
+    generateSixDigitCode,
+    preferHighQualityVideoCodec,
+    enhanceVideoSdp,
+  } = window.StageBeam;
 
   // DOM
   const stage = document.getElementById('stage');
@@ -41,12 +49,14 @@
   // Shared State
   let mode = 'cloud-peerjs';
   let serverInfo = null;
+  let rtcConfig = null;
   let currentCode = '';
   let baseShareUrl = '';
   let senderConnected = false;
   let isLive = false;
   let isBlanked = false;
   let fitCover = false;
+  let activePlayoutDelay = QUALITY_PRESETS.full.playoutDelaySec;
   let hudHideTimer = null;
   let toastTimer = null;
   let wakeLock = null;
@@ -60,6 +70,7 @@
   // Cloud PeerJS Mode State
   let peer = null;
   let peerRetries = 0;
+  let peerHeartbeatTimer = null;
   let activeDataConn = null;
   let activeMediaCall = null;
 
@@ -71,7 +82,7 @@
     toastEl.textContent = message;
     toastEl.classList.add('is-visible');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), 2500);
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), 2600);
   }
 
   function setStatus(kind, text) {
@@ -155,6 +166,34 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Smooth Jitter-Buffer Tuning (quality & smoothness > raw latency)
+  // ---------------------------------------------------------------------------
+
+  function applyReceiverPlayoutDelay(pcObj, delaySec) {
+    if (!pcObj || typeof pcObj.getReceivers !== 'function') return;
+    const sec = typeof delaySec === 'number' ? delaySec : activePlayoutDelay;
+    pcObj.getReceivers().forEach((receiver) => {
+      if (receiver.track && receiver.track.kind === 'video') {
+        try {
+          if ('playoutDelayHint' in receiver) {
+            receiver.playoutDelayHint = sec;
+          }
+          if ('jitterBufferTarget' in receiver) {
+            receiver.jitterBufferTarget = Math.round(sec * 1000);
+          }
+        } catch {
+          // Optional receiver hint
+        }
+      }
+    });
+  }
+
+  function getActivePeerConnection() {
+    if (mode === 'local-ws') return pc;
+    return activeMediaCall ? activeMediaCall.peerConnection : null;
+  }
+
+  // ---------------------------------------------------------------------------
   // Fullscreen, Wake Lock & Auto-Hiding HUD
   // ---------------------------------------------------------------------------
 
@@ -197,9 +236,7 @@
       wakeLock.addEventListener('release', () => {
         wakeLock = null;
       });
-    } catch {
-      // Optional browser capability
-    }
+    } catch {}
   }
 
   function revealHudTemporarily() {
@@ -254,12 +291,13 @@
     }
   }
 
-  function attachVideoOnlyStream(incomingStream) {
+  function attachVideoOnlyStream(incomingStream, pcObj) {
     const videoTracks = incomingStream ? incomingStream.getVideoTracks() : [];
     if (videoTracks.length === 0) return;
     const videoOnly = new MediaStream(videoTracks);
     remoteVideo.srcObject = videoOnly;
     remoteVideo.muted = true;
+    applyReceiverPlayoutDelay(pcObj, activePlayoutDelay);
     remoteVideo.play().catch(() => {});
     setStatus('live', 'Receiving screen');
     updateLiveView(true);
@@ -274,11 +312,13 @@
   }
 
   function onSenderConnectedUI() {
+    if (!senderConnected) {
+      showToast('Control PC connected');
+    }
     senderConnected = true;
     pairingPulse.classList.add('is-connected');
     pairingNoteText.textContent = 'Control PC connected — waiting for screen share…';
     setStatus('connected', 'Control PC paired');
-    showToast('Control PC connected');
   }
 
   function onSenderDisconnectedUI() {
@@ -289,11 +329,20 @@
     setStatus('waiting', 'Waiting for Control PC');
   }
 
+  function handleQualityMessage(msg) {
+    if (typeof msg.playoutDelaySec === 'number') {
+      activePlayoutDelay = msg.playoutDelaySec;
+      applyReceiverPlayoutDelay(getActivePeerConnection(), activePlayoutDelay);
+    }
+  }
+
   // ---------------------------------------------------------------------------
-  // MODE 1: Cloud PeerJS Signaling (Vercel / HTTPS Internet)
+  // MODE 1: Cloud PeerJS Signaling (Vercel / HTTPS)
   // ---------------------------------------------------------------------------
 
   function destroyPeer() {
+    clearInterval(peerHeartbeatTimer);
+    peerHeartbeatTimer = null;
     if (activeMediaCall) {
       try { activeMediaCall.close(); } catch {}
       activeMediaCall = null;
@@ -306,6 +355,44 @@
       try { peer.destroy(); } catch {}
       peer = null;
     }
+  }
+
+  function acceptDataConnection(conn, takeover) {
+    if (activeDataConn && activeDataConn !== conn && activeDataConn.open && !takeover) {
+      try {
+        conn.send({
+          type: 'join-error',
+          inUse: true,
+          message: 'Another control PC is already connected to this projector.',
+        });
+      } catch {}
+      setTimeout(() => {
+        try { conn.close(); } catch {}
+      }, 300);
+      return false;
+    }
+
+    if (activeDataConn && activeDataConn !== conn) {
+      try {
+        activeDataConn.send({
+          type: 'replaced',
+          message: 'Another control PC took over this projector.',
+        });
+        activeDataConn.close();
+      } catch {}
+      if (activeMediaCall) {
+        try { activeMediaCall.close(); } catch {}
+        activeMediaCall = null;
+      }
+      updateLiveView(false);
+    }
+
+    activeDataConn = conn;
+    try {
+      conn.send({ type: 'joined', code: currentCode });
+    } catch {}
+    onSenderConnectedUI();
+    return true;
   }
 
   function startPeerProjector(preferredCode) {
@@ -323,12 +410,15 @@
     pairingNoteText.textContent = 'Registering secure 6-digit pairing code…';
 
     const host = (serverInfo && serverInfo.signalingHost) || '0.peerjs.com';
+    const port = Number((serverInfo && serverInfo.signalingPort) || 443);
+    const path = (serverInfo && serverInfo.signalingPath) || '/';
+
     peer = new window.Peer(`${PEER_PREFIX}${candidateCode}`, {
       host,
-      port: 443,
-      path: '/',
+      port,
+      path,
       secure: true,
-      config: { iceServers: ICE_SERVERS },
+      config: rtcConfig,
     });
 
     peer.on('open', () => {
@@ -338,48 +428,41 @@
       pairingPulse.classList.remove('is-connected');
       pairingNoteText.textContent = 'Waiting for a Control PC to enter this code…';
       setStatus('waiting', 'Waiting for Control PC');
+
+      // Keep signaling socket healthy while projector sits idle
+      clearInterval(peerHeartbeatTimer);
+      peerHeartbeatTimer = setInterval(() => {
+        if (peer && !peer.destroyed && peer.disconnected) {
+          try { peer.reconnect(); } catch {}
+        }
+      }, 15000);
     });
 
     peer.on('connection', (conn) => {
       const takeover = Boolean(conn.metadata && conn.metadata.takeover);
 
       conn.on('open', () => {
-        if (activeDataConn && activeDataConn !== conn && activeDataConn.open && !takeover) {
-          conn.send({
-            type: 'join-error',
-            inUse: true,
-            message: 'Another control PC is already connected to this projector.',
-          });
-          setTimeout(() => {
-            try { conn.close(); } catch {}
-          }, 250);
+        acceptDataConnection(conn, takeover);
+      });
+
+      // Handle idempotent join-hello retries from Control PC (eliminates open-race drops)
+      conn.on('data', (msg) => {
+        if (!msg || typeof msg.type !== 'string') return;
+
+        if (msg.type === 'join-hello') {
+          acceptDataConnection(conn, Boolean(msg.takeover) || takeover);
+          return;
+        }
+        if (msg.type === 'ping') {
+          try { conn.send({ type: 'pong' }); } catch {}
           return;
         }
 
-        if (activeDataConn && activeDataConn !== conn) {
-          try {
-            activeDataConn.send({
-              type: 'replaced',
-              message: 'Another control PC took over this projector.',
-            });
-            activeDataConn.close();
-          } catch {}
-        }
-        if (activeMediaCall) {
-          try { activeMediaCall.close(); } catch {}
-          activeMediaCall = null;
-        }
-        updateLiveView(false);
+        if (activeDataConn !== conn) return;
 
-        activeDataConn = conn;
-        conn.send({ type: 'joined', code: currentCode });
-        onSenderConnectedUI();
-      });
-
-      conn.on('data', (msg) => {
-        if (activeDataConn !== conn || !msg || typeof msg.type !== 'string') return;
         if (msg.type === 'share-state') {
           if (msg.sharing) {
+            handleQualityMessage(msg);
             updateBlankState(msg.blanked);
           } else {
             if (activeMediaCall) {
@@ -392,6 +475,8 @@
               setStatus('connected', 'Control PC paired');
             }
           }
+        } else if (msg.type === 'quality-profile') {
+          handleQualityMessage(msg);
         } else if (msg.type === 'blank-state') {
           updateBlankState(msg.blanked);
         } else if (msg.type === 'request-disconnect') {
@@ -424,12 +509,19 @@
       }
 
       activeMediaCall = call;
-      // Receive-only: answer with no local camera/mic stream
-      call.answer();
+
+      const sdpTransform = (sdp) => enhanceVideoSdp(sdp, QUALITY_PRESETS.full);
+      // Answer receive-only with high-bitrate SDP transform (no local camera/mic)
+      call.answer(undefined, { sdpTransform });
+
+      if (call.peerConnection) {
+        preferHighQualityVideoCodec(call.peerConnection);
+        applyReceiverPlayoutDelay(call.peerConnection, activePlayoutDelay);
+      }
 
       call.on('stream', (remoteStream) => {
         if (activeMediaCall !== call) return;
-        attachVideoOnlyStream(remoteStream);
+        attachVideoOnlyStream(remoteStream, call.peerConnection);
       });
 
       call.on('close', () => {
@@ -454,7 +546,11 @@
     peer.on('disconnected', () => {
       if (peer && !peer.destroyed) {
         setStatus('error', 'Reconnecting…');
-        try { peer.reconnect(); } catch {}
+        setTimeout(() => {
+          if (peer && !peer.destroyed && peer.disconnected) {
+            try { peer.reconnect(); } catch {}
+          }
+        }, 1200);
       }
     });
 
@@ -464,11 +560,18 @@
         startPeerProjector('');
         return;
       }
+      if (err && (err.type === 'network' || err.type === 'server-error')) {
+        setStatus('error', 'Reconnecting…');
+        pairingNoteText.textContent = 'Signaling interrupted — retrying connection…';
+        setTimeout(() => {
+          if (peer && !peer.destroyed && peer.disconnected) {
+            try { peer.reconnect(); } catch {}
+          }
+        }, 2000);
+        return;
+      }
       setStatus('error', 'Connection error');
-      pairingNoteText.textContent =
-        err && err.type === 'network'
-          ? 'Network error connecting to signaling server. Retrying…'
-          : 'Signaling connection interrupted. Click New Code to retry.';
+      pairingNoteText.textContent = 'Signaling interrupted. Click New Code to reconnect.';
     });
   }
 
@@ -490,7 +593,7 @@
 
   function createLocalPc() {
     closeLocalPc();
-    pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    pc = new RTCPeerConnection(rtcConfig);
 
     pc.onicecandidate = (event) => {
       if (event.candidate && ws && ws.readyState === WebSocket.OPEN) {
@@ -503,7 +606,7 @@
       const stream = event.streams && event.streams[0]
         ? event.streams[0]
         : new MediaStream([event.track]);
-      attachVideoOnlyStream(stream);
+      attachVideoOnlyStream(stream, pc);
     };
 
     pc.onconnectionstatechange = () => {
@@ -515,6 +618,7 @@
         hudRes.textContent = 'Reconnecting…';
       } else if (pc.connectionState === 'connected') {
         updateResolutionLabel();
+        applyReceiverPlayoutDelay(pc, activePlayoutDelay);
       }
     };
     return pc;
@@ -525,11 +629,16 @@
     if (data.type === 'offer') {
       const peerConn = createLocalPc();
       await peerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
+      preferHighQualityVideoCodec(peerConn);
       while (pendingCandidates.length > 0) {
         try { await peerConn.addIceCandidate(pendingCandidates.shift()); } catch {}
       }
       const answer = await peerConn.createAnswer();
-      await peerConn.setLocalDescription(answer);
+      const tunedAnswer = {
+        type: answer.type,
+        sdp: enhanceVideoSdp(answer.sdp, QUALITY_PRESETS.full),
+      };
+      await peerConn.setLocalDescription(tunedAnswer);
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'signal', data: { type: 'answer', sdp: peerConn.localDescription } }));
       }
@@ -570,6 +679,7 @@
           break;
         case 'share-state':
           if (msg.sharing) {
+            handleQualityMessage(msg);
             updateBlankState(msg.blanked);
           } else {
             updateLiveView(false);
@@ -578,6 +688,9 @@
               setStatus('connected', 'Control PC paired');
             }
           }
+          break;
+        case 'quality-profile':
+          handleQualityMessage(msg);
           break;
         case 'blank-state':
           updateBlankState(msg.blanked);
@@ -635,9 +748,7 @@
     revealHudTemporarily();
   });
 
-  hudDisconnectBtn.addEventListener('click', () => {
-    refreshPairingCode();
-  });
+  hudDisconnectBtn.addEventListener('click', refreshPairingCode);
 
   remoteVideo.addEventListener('dblclick', () => toggleFullscreen());
   blankCurtain.addEventListener('dblclick', () => toggleFullscreen());
@@ -662,17 +773,21 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') requestWakeLock();
+    if (document.visibilityState === 'visible') {
+      requestWakeLock();
+      if (peer && !peer.destroyed && peer.disconnected) {
+        try { peer.reconnect(); } catch {}
+      }
+    }
   });
 
-  window.addEventListener('beforeunload', () => {
-    destroyPeer();
-  });
+  window.addEventListener('beforeunload', destroyPeer);
 
   // Boot
   async function boot() {
     requestWakeLock();
     serverInfo = await fetchServerInfo();
+    rtcConfig = buildRtcConfig(serverInfo);
     mode = serverInfo.mode === 'local-ws' ? 'local-ws' : 'cloud-peerjs';
     baseShareUrl = computeBaseShareUrl(serverInfo);
     connectUrlValue.textContent = baseShareUrl;

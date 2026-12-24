@@ -628,11 +628,23 @@ function createRequestHandler() {
     if (pathname === '/api/info') {
       const ips = getLanIps();
       serverState.lanIps = ips;
+      const iceServers = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+      ];
+      if (process.env.TURN_URL) {
+        const turnEntry = { urls: process.env.TURN_URL.split(',').map((u) => u.trim()).filter(Boolean) };
+        if (process.env.TURN_USERNAME) turnEntry.username = process.env.TURN_USERNAME;
+        if (process.env.TURN_CREDENTIAL) turnEntry.credential = process.env.TURN_CREDENTIAL;
+        iceServers.push(turnEntry);
+      }
       const body = JSON.stringify({
         mode: 'local-ws',
         httpsEnabled: serverState.httpsEnabled,
         httpPort: serverState.httpPort,
         httpsPort: serverState.httpsPort,
+        iceServers,
         lanIps: ips,
         activeRooms: rooms.size,
       });

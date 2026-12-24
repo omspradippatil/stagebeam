@@ -1,34 +1,14 @@
 (() => {
   'use strict';
 
-  const { PEER_PREFIX, ICE_SERVERS, fetchServerInfo } = window.StageBeam;
-
-  const QUALITY_PRESETS = {
-    sharp: {
-      width: 1920,
-      height: 1080,
-      frameRate: 15,
-      maxBitrate: 2_500_000,
-      contentHint: 'detail',
-      degradationPreference: 'maintain-resolution',
-    },
-    balanced: {
-      width: 1920,
-      height: 1080,
-      frameRate: 30,
-      maxBitrate: 5_000_000,
-      contentHint: 'detail',
-      degradationPreference: 'maintain-resolution',
-    },
-    smooth: {
-      width: 1920,
-      height: 1080,
-      frameRate: 60,
-      maxBitrate: 8_000_000,
-      contentHint: 'motion',
-      degradationPreference: 'balanced',
-    },
-  };
+  const {
+    PEER_PREFIX,
+    QUALITY_PRESETS,
+    fetchServerInfo,
+    buildRtcConfig,
+    preferHighQualityVideoCodec,
+    enhanceVideoSdp,
+  } = window.StageBeam;
 
   // DOM
   const statusPill = document.getElementById('statusPill');
@@ -69,8 +49,9 @@
   // Shared State
   let mode = 'cloud-peerjs';
   let serverInfo = null;
+  let rtcConfig = null;
   let pairedCode = '';
-  let selectedPreset = 'balanced';
+  let selectedPreset = 'full';
   let localStream = null;
   let videoSender = null;
   let isBlanked = false;
@@ -93,6 +74,8 @@
   let peerMediaCall = null;
   let connectingCode = '';
   let connectTimeoutTimer = null;
+  let helloRetryTimer = null;
+  let keepaliveTimer = null;
 
   // ---------------------------------------------------------------------------
   // UI & Utilities
@@ -102,7 +85,7 @@
     toastEl.textContent = message;
     toastEl.classList.add('is-visible');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), 2500);
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), 2600);
   }
 
   function setStatus(kind, text) {
@@ -134,8 +117,16 @@
     return `${code.slice(0, 3)} – ${code.slice(3)}`;
   }
 
-  function enterPairedUI(code) {
+  function clearPairingTimers() {
     clearTimeout(connectTimeoutTimer);
+    clearInterval(helloRetryTimer);
+    connectTimeoutTimer = null;
+    helloRetryTimer = null;
+  }
+
+  function enterPairedUI(code) {
+    if (pairedCode === code && !controlCard.classList.contains('is-hidden')) return;
+    clearPairingTimers();
     connectingCode = '';
     pairedCode = code;
     pairedCodeDisplay.textContent = formatCode(code);
@@ -145,10 +136,19 @@
     controlCard.classList.remove('is-hidden');
     setStatus('connected', 'Connected to projector');
     showToast('Paired with projector');
+
+    clearInterval(keepaliveTimer);
+    keepaliveTimer = setInterval(() => {
+      if (mode === 'cloud-peerjs' && peerDataConn && peerDataConn.open) {
+        try { peerDataConn.send({ type: 'ping' }); } catch {}
+      }
+    }, 15000);
   }
 
   function returnToCodeScreen() {
-    clearTimeout(connectTimeoutTimer);
+    clearPairingTimers();
+    clearInterval(keepaliveTimer);
+    keepaliveTimer = null;
     connectingCode = '';
     pairedCode = '';
     connectBtn.disabled = false;
@@ -180,25 +180,35 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Strict Screen-Only Capture & Encoding Params
+  // Strict Screen-Only Capture & Full-Quality Encoding
   // ---------------------------------------------------------------------------
+
+  function buildVideoCaptureConstraints(presetKey) {
+    const preset = QUALITY_PRESETS[presetKey] || QUALITY_PRESETS.full;
+    if (preset.nativeResolution) {
+      // Zero resolution cap: capture the exact native monitor resolution (1080p/1440p/4K/Retina)
+      return {
+        frameRate: { ideal: preset.frameRate, max: preset.frameRate },
+      };
+    }
+    return {
+      width: { ideal: preset.width, max: preset.width },
+      height: { ideal: preset.height, max: preset.height },
+      frameRate: { ideal: preset.frameRate, max: preset.frameRate },
+    };
+  }
 
   async function captureScreenOnly() {
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
       throw new Error('Screen sharing is unavailable on this URL. Open the HTTPS address instead.');
     }
-    const preset = QUALITY_PRESETS[selectedPreset] || QUALITY_PRESETS.balanced;
 
     const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: {
-        width: { ideal: preset.width },
-        height: { ideal: preset.height },
-        frameRate: { ideal: preset.frameRate, max: preset.frameRate },
-      },
+      video: buildVideoCaptureConstraints(selectedPreset),
       audio: false,
     });
 
-    // Guarantee screen video only
+    // Strictly strip any unexpected audio tracks
     stream.getAudioTracks().forEach((track) => {
       track.stop();
       stream.removeTrack(track);
@@ -212,18 +222,43 @@
   }
 
   async function applyEncodingParams(sender, track, presetKey) {
-    const preset = QUALITY_PRESETS[presetKey] || QUALITY_PRESETS.balanced;
+    const preset = QUALITY_PRESETS[presetKey] || QUALITY_PRESETS.full;
     try {
-      if ('contentHint' in track) track.contentHint = preset.contentHint;
+      if ('contentHint' in track) {
+        track.contentHint = preset.contentHint;
+      }
     } catch {}
+
     if (!sender || typeof sender.getParameters !== 'function') return;
     try {
       const params = sender.getParameters();
       if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-      params.encodings[0].maxBitrate = preset.maxBitrate;
-      params.encodings[0].maxFramerate = preset.frameRate;
-      params.degradationPreference = preset.degradationPreference;
+      const enc = params.encodings[0];
+      enc.maxBitrate = preset.maxBitrate;
+      enc.maxFramerate = preset.frameRate;
+      enc.scaleResolutionDownBy = 1.0; // Never downscale resolution
+      enc.priority = 'high';
+      if ('networkPriority' in enc) enc.networkPriority = 'high';
+      params.degradationPreference = 'maintain-resolution';
       await sender.setParameters(params);
+    } catch {}
+  }
+
+  async function applyLivePresetConstraints(track, presetKey) {
+    if (!track || typeof track.applyConstraints !== 'function') return;
+    const preset = QUALITY_PRESETS[presetKey] || QUALITY_PRESETS.full;
+    try {
+      if (preset.nativeResolution) {
+        await track.applyConstraints({
+          frameRate: { ideal: preset.frameRate, max: preset.frameRate },
+        });
+      } else {
+        await track.applyConstraints({
+          width: { ideal: preset.width, max: preset.width },
+          height: { ideal: preset.height, max: preset.height },
+          frameRate: { ideal: preset.frameRate, max: preset.frameRate },
+        });
+      }
     } catch {}
   }
 
@@ -270,7 +305,7 @@
         ws.send(JSON.stringify(payload));
       }
     } else if (peerDataConn && peerDataConn.open) {
-      peerDataConn.send(payload);
+      try { peerDataConn.send(payload); } catch {}
     }
   }
 
@@ -283,17 +318,15 @@
     if (!pcObj) return;
     pcObj.addEventListener('connectionstatechange', () => {
       const state = pcObj.connectionState;
-      const map = {
-        new: 'Starting',
-        connecting: 'Connecting',
-        connected: 'Direct',
-        disconnected: 'Unstable',
-        failed: 'Failed',
-        closed: 'Closed',
-      };
-      metricState.textContent = map[state] || state;
       if (state === 'connected' && videoSender && track) {
         applyEncodingParams(videoSender, track, selectedPreset);
+      } else if (state === 'failed') {
+        metricState.textContent = 'Failed';
+        showToast('Stream connection dropped. Click Share Screen to retry.');
+      } else if (state === 'connecting') {
+        metricState.textContent = 'Connecting';
+      } else if (state === 'disconnected') {
+        metricState.textContent = 'Unstable';
       }
     });
   }
@@ -305,6 +338,22 @@
       if (!pcObj || !localStream) return;
       try {
         const stats = await pcObj.getStats();
+        let codecName = '';
+        let pairType = '';
+        const codecMap = new Map();
+
+        stats.forEach((report) => {
+          if (report.type === 'codec' && report.mimeType) {
+            codecMap.set(report.id, report.mimeType.replace('video/', '').toUpperCase());
+          }
+          if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.nominated) {
+            const localCand = stats.get(report.localCandidateId);
+            if (localCand && localCand.candidateType) {
+              pairType = localCand.candidateType === 'relay' ? 'Relay' : 'Direct';
+            }
+          }
+        });
+
         stats.forEach((report) => {
           if (report.type === 'outbound-rtp' && report.kind === 'video') {
             if (report.frameWidth && report.frameHeight) {
@@ -312,6 +361,9 @@
             }
             if (typeof report.framesPerSecond === 'number') {
               metricFps.textContent = `${Math.round(report.framesPerSecond)} fps`;
+            }
+            if (report.codecId && codecMap.has(report.codecId)) {
+              codecName = codecMap.get(report.codecId);
             }
             const now = report.timestamp;
             if (lastStatsTime && typeof report.bytesSent === 'number') {
@@ -325,6 +377,10 @@
             lastStatsTime = now;
           }
         });
+
+        if (codecName || pairType) {
+          metricState.textContent = [codecName, pairType].filter(Boolean).join(' · ');
+        }
       } catch {}
     }, 1000);
   }
@@ -337,62 +393,94 @@
   }
 
   // ---------------------------------------------------------------------------
-  // MODE 1: Cloud PeerJS Signaling (Vercel / HTTPS)
+  // MODE 1: Cloud PeerJS Signaling (Hardened Handshake + Clear Diagnostics)
   // ---------------------------------------------------------------------------
+
+  function handlePeerGlobalError(err) {
+    if (!err) return;
+    if (err.type === 'peer-unavailable') {
+      if (connectingCode) {
+        clearPairingTimers();
+        connectingCode = '';
+        connectBtn.disabled = false;
+        setCodeError(
+          'No projector found for that code. Check the 6-digit code and keep the Projector page open.',
+          false
+        );
+        setStatus('error', 'Projector not found');
+      }
+      return;
+    }
+
+    if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
+      if (connectingCode) {
+        clearPairingTimers();
+        connectingCode = '';
+        connectBtn.disabled = false;
+        setCodeError(
+          'Could not reach signaling server. Check your internet connection and retry.',
+          false
+        );
+        setStatus('error', 'Signaling offline');
+      }
+    }
+  }
 
   function ensurePeerInstance() {
     return new Promise((resolve, reject) => {
-      if (peer && !peer.destroyed && peer.open) {
-        resolve(peer);
-        return;
+      if (peer && !peer.destroyed) {
+        if (peer.open) {
+          resolve(peer);
+          return;
+        }
+        if (peer.disconnected) {
+          try { peer.reconnect(); } catch {}
+        }
       }
+
       if (typeof window.Peer !== 'function') {
-        reject(new Error('Signaling library failed to load. Please refresh.'));
+        reject(new Error('Signaling library failed to load. Please refresh the page.'));
         return;
       }
+
       if (peer) {
         try { peer.destroy(); } catch {}
       }
+
       const host = (serverInfo && serverInfo.signalingHost) || '0.peerjs.com';
+      const port = Number((serverInfo && serverInfo.signalingPort) || 443);
+      const path = (serverInfo && serverInfo.signalingPath) || '/';
+
       peer = new window.Peer(undefined, {
         host,
-        port: 443,
-        path: '/',
+        port,
+        path,
         secure: true,
-        config: { iceServers: ICE_SERVERS },
+        config: rtcConfig,
       });
 
-      const onOpen = () => {
-        cleanup();
-        resolve(peer);
-      };
-      const onError = (err) => {
-        if (err && err.type === 'peer-unavailable') {
-          if (connectingCode) {
-            clearTimeout(connectTimeoutTimer);
-            connectingCode = '';
-            connectBtn.disabled = false;
-            setCodeError(
-              'No projector found for that code. Check the screen and try again.',
-              false
-            );
-            setStatus('error', 'Projector not found');
-          }
-          return;
-        }
-        cleanup();
-        reject(err);
-      };
-      const cleanup = () => {
-        peer.off('open', onOpen);
-      };
+      const timer = setTimeout(() => {
+        reject(new Error('Timed out connecting to signaling server. Check your internet and try again.'));
+      }, 12000);
 
-      peer.on('open', onOpen);
-      peer.on('error', onError);
+      peer.once('open', () => {
+        clearTimeout(timer);
+        resolve(peer);
+      });
+
+      peer.once('error', (err) => {
+        clearTimeout(timer);
+        if (err && err.type !== 'peer-unavailable') {
+          reject(new Error('Could not connect to signaling server. Check your network and try again.'));
+        }
+      });
+
+      peer.on('error', handlePeerGlobalError);
     });
   }
 
   async function joinViaPeerJs(code, takeover) {
+    clearPairingTimers();
     setCodeError('', false);
     connectBtn.disabled = true;
     setStatus('waiting', 'Connecting…');
@@ -406,32 +494,37 @@
       }
 
       const targetId = `${PEER_PREFIX}${code}`;
+      let dataChannelOpened = false;
+
       const conn = p.connect(targetId, {
         reliable: true,
+        serialization: 'json',
         metadata: { takeover: Boolean(takeover) },
       });
       peerDataConn = conn;
 
-      clearTimeout(connectTimeoutTimer);
-      connectTimeoutTimer = setTimeout(() => {
-        if (!pairedCode && connectingCode === code) {
-          connectingCode = '';
-          connectBtn.disabled = false;
-          try { conn.close(); } catch {}
-          setCodeError(
-            'Could not reach that projector. Verify the code and keep the Projector page open.',
-            false
-          );
-          setStatus('error', 'Timed out');
+      // Explicit hello handshake with retry eliminates race/dropped open events
+      const sendHello = () => {
+        if (peerDataConn === conn && conn.open && !pairedCode) {
+          try {
+            conn.send({ type: 'join-hello', takeover: Boolean(takeover) });
+          } catch {}
         }
-      }, 9000);
+      };
+
+      conn.on('open', () => {
+        dataChannelOpened = true;
+        sendHello();
+        clearInterval(helloRetryTimer);
+        helloRetryTimer = setInterval(sendHello, 1800);
+      });
 
       conn.on('data', (msg) => {
         if (peerDataConn !== conn || !msg || typeof msg.type !== 'string') return;
         if (msg.type === 'joined') {
           enterPairedUI(msg.code || code);
         } else if (msg.type === 'join-error') {
-          clearTimeout(connectTimeoutTimer);
+          clearPairingTimers();
           connectingCode = '';
           connectBtn.disabled = false;
           setCodeError(msg.message || 'Could not connect to projector.', Boolean(msg.inUse));
@@ -460,15 +553,37 @@
 
       conn.on('error', () => {
         if (connectingCode === code) {
-          clearTimeout(connectTimeoutTimer);
+          clearPairingTimers();
           connectingCode = '';
           connectBtn.disabled = false;
-          setCodeError('Connection error. Please try again.', false);
+          setCodeError('Peer connection error. Verify both PCs are online and retry.', false);
           setStatus('error', 'Pairing failed');
         }
       });
+
+      // Clear diagnostic timeout (18s instead of 9s)
+      connectTimeoutTimer = setTimeout(() => {
+        if (!pairedCode && connectingCode === code) {
+          connectingCode = '';
+          clearPairingTimers();
+          connectBtn.disabled = false;
+          try { conn.close(); } catch {}
+          if (!dataChannelOpened) {
+            setCodeError(
+              'Reached signaling, but direct P2P was blocked by the network/firewall. Try using the same Wi-Fi/hotspot, or verify the code is still open on the Projector PC.',
+              false
+            );
+          } else {
+            setCodeError(
+              'Projector connected but did not respond in time. Refresh the Projector page and retry.',
+              false
+            );
+          }
+          setStatus('error', 'Connection timed out');
+        }
+      }, 18000);
     } catch (err) {
-      clearTimeout(connectTimeoutTimer);
+      clearPairingTimers();
       connectingCode = '';
       connectBtn.disabled = false;
       setCodeError((err && err.message) || 'Could not reach signaling server.', false);
@@ -565,7 +680,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Start / Switch / Stop Sharing (Unified Across Both Modes)
+  // Start / Switch / Stop Sharing (Unified Full-Quality Pipeline)
   // ---------------------------------------------------------------------------
 
   async function startSharing() {
@@ -585,15 +700,21 @@
 
     localStream = capture.stream;
     const videoTrack = capture.videoTrack;
+    const preset = QUALITY_PRESETS[selectedPreset] || QUALITY_PRESETS.full;
     attachTrackEndedListener(videoTrack);
 
     localPreview.srcObject = localStream;
     updateSharingUI(true);
     setStatus('live', 'Sharing screen');
-    sendControlMessage({ type: 'share-state', sharing: true, label: videoTrack.label || 'Screen' });
+    sendControlMessage({
+      type: 'share-state',
+      sharing: true,
+      label: videoTrack.label || 'Screen',
+      playoutDelaySec: preset.playoutDelaySec,
+    });
 
     if (mode === 'local-ws') {
-      localPc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      localPc = new RTCPeerConnection(rtcConfig);
       localPc.onicecandidate = (event) => {
         if (event.candidate) {
           sendControlMessage({ type: 'signal', data: { type: 'ice', candidate: event.candidate } });
@@ -601,13 +722,18 @@
       };
       bindConnectionStateMonitor(localPc, videoTrack);
       videoSender = localPc.addTrack(videoTrack, localStream);
+      preferHighQualityVideoCodec(localPc);
       await applyEncodingParams(videoSender, videoTrack, selectedPreset);
 
       const offer = await localPc.createOffer({
         offerToReceiveAudio: false,
         offerToReceiveVideo: false,
       });
-      await localPc.setLocalDescription(offer);
+      const tunedOffer = {
+        type: offer.type,
+        sdp: enhanceVideoSdp(offer.sdp, preset),
+      };
+      await localPc.setLocalDescription(tunedOffer);
       sendControlMessage({ type: 'signal', data: { type: 'offer', sdp: localPc.localDescription } });
     } else {
       if (!peer || !pairedCode) {
@@ -615,13 +741,18 @@
         showToast('Not paired with a projector.');
         return;
       }
-      peerMediaCall = peer.call(`${PEER_PREFIX}${pairedCode}`, localStream);
+
+      const sdpTransform = (sdp) => enhanceVideoSdp(sdp, QUALITY_PRESETS[selectedPreset] || QUALITY_PRESETS.full);
+      peerMediaCall = peer.call(`${PEER_PREFIX}${pairedCode}`, localStream, { sdpTransform });
+
       if (peerMediaCall && peerMediaCall.peerConnection) {
         const pcObj = peerMediaCall.peerConnection;
+        preferHighQualityVideoCodec(pcObj);
         videoSender = pcObj.getSenders().find((s) => s.track && s.track.kind === 'video') || null;
         await applyEncodingParams(videoSender, videoTrack, selectedPreset);
         bindConnectionStateMonitor(pcObj, videoTrack);
       }
+
       peerMediaCall.on('close', () => {
         if (localStream) stopSharing({ notifyServer: false });
       });
@@ -755,8 +886,9 @@
   });
 
   qualityOptions.forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       selectedPreset = btn.dataset.preset;
+      const preset = QUALITY_PRESETS[selectedPreset] || QUALITY_PRESETS.full;
       qualityOptions.forEach((opt) => {
         const active = opt === btn;
         opt.classList.toggle('is-active', active);
@@ -764,8 +896,16 @@
       });
       if (videoSender && localStream) {
         const track = localStream.getVideoTracks()[0];
-        if (track) applyEncodingParams(videoSender, track, selectedPreset);
-        showToast(`Switched quality to ${btn.querySelector('strong').textContent}`);
+        if (track) {
+          await applyLivePresetConstraints(track, selectedPreset);
+          await applyEncodingParams(videoSender, track, selectedPreset);
+        }
+        sendControlMessage({
+          type: 'quality-profile',
+          preset: selectedPreset,
+          playoutDelaySec: preset.playoutDelaySec,
+        });
+        showToast(`Switched quality to ${preset.label}`);
       }
     });
   });
@@ -797,6 +937,8 @@
 
   window.addEventListener('beforeunload', () => {
     stopSharing({ notifyServer: true });
+    clearPairingTimers();
+    clearInterval(keepaliveTimer);
     if (peer) {
       try { peer.destroy(); } catch {}
     }
@@ -813,6 +955,7 @@
     }
 
     serverInfo = await fetchServerInfo();
+    rtcConfig = buildRtcConfig(serverInfo);
     mode = serverInfo.mode === 'local-ws' ? 'local-ws' : 'cloud-peerjs';
     checkSecureContext(serverInfo);
 

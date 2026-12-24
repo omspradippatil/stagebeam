@@ -13,7 +13,7 @@
   <body class="projector-body">
     <main class="projector-stage" id="stage">
       <!-- Fullscreen incoming screen stream (strictly muted / video-only) -->
-      <video id="remoteVideo" autoplay playsinline muted></video>
+      <video id="remoteVideo" autoplay playsinline muted disablepictureinpicture disableremoteplayback></video>
 
       <!-- Blank curtain controlled remotely by the Control PC -->
       <div class="blank-curtain" id="blankCurtain" aria-live="polite">
