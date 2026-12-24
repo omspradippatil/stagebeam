@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Control PC — StageBeam</title>
+    <meta name="description" content="Enter the 6-digit code from your StageBeam Projector Screen and share only your screen video in full screen." />
+    <meta name="theme-color" content="#2563eb" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="page-shell ambient-bg">
+    <header class="site-header">
+      <div class="header-inner">
+        <a href="/" class="brand" aria-label="StageBeam Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="14" rx="2" />
+              <path d="M8 21h8" />
+              <path d="M12 17v4" />
+              <path d="M9 10l3-3 3 3" />
+              <path d="M12 7v6" />
+            </svg>
+          </span>
+          <span>StageBeam</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a href="/" class="nav-link">Home</a>
+          <a href="/projector" class="nav-link">Projector</a>
+          <a href="/send" class="nav-link is-active">Control PC</a>
+          <a href="/#shortcuts" class="nav-link">Shortcuts</a>
+          <a href="/#faq" class="nav-link">FAQ</a>
+        </nav>
+
+        <div class="header-actions">
+          <span class="status-pill" id="statusPill" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="statusText">Not connected</span>
+          </span>
+        </div>
+
+        <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="mobileNav" aria-label="Toggle navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+
+      <nav class="mobile-nav" id="mobileNav" aria-label="Mobile navigation">
+        <a href="/">Home</a>
+        <a href="/projector">Projector Screen</a>
+        <a href="/send" class="is-active">Control PC</a>
+        <a href="/#shortcuts">Shortcuts</a>
+        <a href="/#faq">FAQ</a>
+      </nav>
+    </header>
+
+    <main class="sender-main">
+      <div class="sender-header">
+        <div>
+          <h1>Control PC</h1>
+          <p>Pair with your projector using its 6-digit code and stream only your screen.</p>
+        </div>
+        <a href="/projector" class="btn btn-secondary btn-sm">Switch to Projector Mode</a>
+      </div>
+
+      <!-- Secure-context warning (shown only when opened over non-localhost HTTP) -->
+      <div class="banner banner-warn is-hidden" id="insecureBanner" role="alert">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+          <path d="M12 9v4" />
+          <path d="M12 17h.01" />
+        </svg>
+        <div id="insecureBannerBody">
+          Browsers block screen sharing over plain HTTP on remote addresses. Open the HTTPS address instead to share your screen.
+        </div>
+      </div>
+
+      <!-- Step 1: Enter 6-digit pairing code -->
+      <section class="card" id="connectCard" aria-label="Enter projector code">
+        <form id="codeForm" novalidate>
+          <label class="code-form-label" for="digit-0">6-digit code shown on the Projector Screen</label>
+
+          <div class="code-input-row" role="group" aria-label="Projector pairing code digits">
+            <input id="digit-0" class="code-digit" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
+            <input id="digit-1" class="code-digit" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
+            <input id="digit-2" class="code-digit" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3" />
+            <span class="code-dash" aria-hidden="true">–</span>
+            <input id="digit-3" class="code-digit" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4" />
+            <input id="digit-4" class="code-digit" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5" />
+            <input id="digit-5" class="code-digit" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+          </div>
+
+          <p class="form-error" id="codeError" role="alert" aria-live="polite"></p>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary btn-lg" id="connectBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14" />
+                <path d="m12 5 7 7-7 7" />
+              </svg>
+              <span>Connect to Projector</span>
+            </button>
+            <button type="button" class="btn btn-secondary is-hidden" id="takeoverBtn">
+              Take Over Session
+            </button>
+          </div>
+
+          <p class="inline-note">Tip: You can paste the full 6-digit code directly into the first box.</p>
+        </form>
+      </section>
+
+      <!-- Step 2: Paired screen-sharing control deck -->
+      <section class="card is-hidden" id="controlCard" aria-label="Screen sharing controls">
+        <div class="panel-top">
+          <div>
+            <div class="paired-sub">Paired with projector</div>
+            <div class="paired-code" id="pairedCodeDisplay">--- – ---</div>
+          </div>
+
+          <button type="button" class="btn btn-secondary btn-sm" id="disconnectBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+            <span>Disconnect</span>
+          </button>
+        </div>
+
+        <div class="quality-group" id="qualityGroup">
+          <span class="quality-label">Stream profile (screen video only, no audio)</span>
+          <div class="quality-grid" role="radiogroup" aria-label="Stream quality profile">
+            <button type="button" class="quality-option" data-preset="sharp" role="radio" aria-checked="false">
+              <strong>Sharp Text</strong>
+              <span>1080p · 15 fps · Slides &amp; docs</span>
+            </button>
+            <button type="button" class="quality-option is-active" data-preset="balanced" role="radio" aria-checked="true">
+              <strong>Balanced</strong>
+              <span>1080p · 30 fps · Best all-round</span>
+            </button>
+            <button type="button" class="quality-option" data-preset="smooth" role="radio" aria-checked="false">
+              <strong>Smooth Motion</strong>
+              <span>1080p · 60 fps · Demos &amp; video</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="preview-box" aria-label="Local preview of shared screen">
+          <video id="localPreview" autoplay playsinline muted></video>
+          <div class="preview-empty" id="previewEmpty">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="14" rx="2" />
+              <path d="M8 21h8" />
+              <path d="M12 17v4" />
+            </svg>
+            <strong>Ready to project</strong>
+            <span>Click “Share Screen” below and choose a monitor, window, or tab. Only video is sent.</span>
+          </div>
+          <span class="preview-overlay-pill is-hidden" id="previewPill">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="previewPillText">LIVE ON PROJECTOR</span>
+          </span>
+        </div>
+
+        <div class="metrics-row is-hidden" id="metricsRow" aria-label="Stream metrics">
+          <div class="metric-chip">
+            <span>Resolution</span>
+            <strong id="metricRes">—</strong>
+          </div>
+          <div class="metric-chip">
+            <span>Frame Rate</span>
+            <strong id="metricFps">—</strong>
+          </div>
+          <div class="metric-chip">
+            <span>Bitrate</span>
+            <strong id="metricBitrate">—</strong>
+          </div>
+          <div class="metric-chip">
+            <span>Connection</span>
+            <strong id="metricState">Connecting</strong>
+          </div>
+        </div>
+
+        <div class="control-bar">
+          <button type="button" class="btn btn-primary btn-lg" id="startShareBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="14" rx="2" />
+              <path d="M8 21h8" />
+              <path d="M12 17v4" />
+              <path d="M12 7v6" />
+              <path d="m9 10 3-3 3 3" />
+            </svg>
+            <span>Share Screen</span>
+          </button>
+
+          <button type="button" class="btn btn-secondary is-hidden" id="switchScreenBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 2l4 4-4 4" />
+              <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+              <path d="M7 22l-4-4 4-4" />
+              <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+            </svg>
+            <span>Change Screen</span>
+          </button>
+
+          <button type="button" class="btn btn-warn is-hidden" id="blankToggleBtn" title="Shortcut: B">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+              <line x1="1" y1="1" x2="23" y2="23" />
+            </svg>
+            <span id="blankToggleLabel">Blank Screen</span>
+          </button>
+
+          <span class="control-spacer"></span>
+
+          <button type="button" class="btn btn-danger is-hidden" id="stopShareBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2" />
+            </svg>
+            <span>Stop Sharing</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <a href="/" class="brand">
+              <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <path d="M8 21h8" />
+                  <path d="M12 17v4" />
+                  <path d="M9 10l3-3 3 3" />
+                  <path d="M12 7v6" />
+                </svg>
+              </span>
+              <span>StageBeam</span>
+            </a>
+            <p>Zero-install, 6-digit code projector casting built for crisp presentations and distraction-free full screen display.</p>
+            <div class="footer-badges">
+              <span class="footer-chip">Screen-Only</span>
+              <span class="footer-chip">DTLS-SRTP P2P</span>
+            </div>
+          </div>
+
+          <div class="footer-col">
+            <h3>Product</h3>
+            <ul>
+              <li><a href="/projector">Projector Screen</a></li>
+              <li><a href="/send">Control PC</a></li>
+              <li><a href="/#how-it-works">How It Works</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h3>Resources</h3>
+            <ul>
+              <li><a href="/#shortcuts">Keyboard Shortcuts</a></li>
+              <li><a href="/#faq">FAQ</a></li>
+              <li><a href="/api/health">System Status</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h3>Legal</h3>
+            <ul>
+              <li><a href="/privacy">Privacy Policy</a></li>
+              <li><a href="/terms">Terms of Use</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span>© <span data-year>2026</span> StageBeam. All rights reserved.</span>
+          <div class="footer-bottom-links">
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="/vendor/peerjs.min.js"></script>
+    <script src="/common.js"></script>
+    <script src="/send.js"></script>
+  </body>
+</html>

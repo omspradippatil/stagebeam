@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Projector Screen — StageBeam</title>
+    <meta name="description" content="Display this StageBeam receiver on the PC connected to your projector to pair with a 6-digit code and show incoming screens in full screen." />
+    <meta name="theme-color" content="#000000" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="projector-body">
+    <main class="projector-stage" id="stage">
+      <!-- Fullscreen incoming screen stream (strictly muted / video-only) -->
+      <video id="remoteVideo" autoplay playsinline muted></video>
+
+      <!-- Blank curtain controlled remotely by the Control PC -->
+      <div class="blank-curtain" id="blankCurtain" aria-live="polite">
+        <span class="blank-curtain-badge">Screen blanked by presenter</span>
+      </div>
+
+      <!-- Standby pairing screen -->
+      <section class="standby-screen" id="standbyScreen" aria-label="Projector pairing code">
+        <header class="standby-top">
+          <a href="/" class="brand" aria-label="Back to StageBeam Home">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="3" width="20" height="14" rx="2" />
+                <path d="M8 21h8" />
+                <path d="M12 17v4" />
+                <path d="M9 10l3-3 3 3" />
+                <path d="M12 7v6" />
+              </svg>
+            </span>
+            <span>StageBeam</span>
+          </a>
+
+          <div class="standby-actions">
+            <span class="status-pill is-waiting" id="statusPill" aria-live="polite">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="statusText">Starting…</span>
+            </span>
+            <button type="button" class="btn btn-secondary btn-sm" id="standbyFullscreenBtn" aria-label="Toggle fullscreen">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+                <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+              </svg>
+              <span id="standbyFullscreenLabel">Fullscreen</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="standby-card">
+          <div class="standby-main">
+            <div class="standby-eyebrow">Projector Pairing Code</div>
+
+            <button type="button" class="code-display" id="codeDisplay" title="Click to copy code" aria-label="Projector pairing code">
+              <span id="codePart1">---</span>
+              <span class="code-sep" aria-hidden="true">–</span>
+              <span id="codePart2">---</span>
+            </button>
+
+            <p class="standby-hint">
+              Enter this 6-digit code on your <strong>Control PC</strong> to project its screen in full screen.
+              <br />Only screen video is shared — no camera or audio.
+            </p>
+
+            <div class="connect-url-box" id="connectUrlBox">
+              <span class="connect-url-label">Open on Control PC</span>
+              <span class="connect-url-value" id="connectUrlValue">Loading address…</span>
+            </div>
+
+            <div class="standby-btn-row">
+              <button type="button" class="btn btn-primary" id="copyCodeBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+                <span>Copy Code</span>
+              </button>
+              <button type="button" class="btn btn-secondary" id="copyUrlBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                </svg>
+                <span>Copy Link</span>
+              </button>
+              <button type="button" class="btn btn-secondary" id="refreshCodeBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+                <span>New Code</span>
+              </button>
+            </div>
+
+            <div class="pairing-state-note" id="pairingNote" aria-live="polite">
+              <span class="pulse-dot" id="pairingPulse" aria-hidden="true"></span>
+              <span id="pairingNoteText">Preparing secure pairing room…</span>
+            </div>
+          </div>
+
+          <aside class="qr-panel" aria-label="Quick pairing QR code">
+            <div class="qr-box" id="qrBox" aria-label="QR code to open Control PC with pre-filled code"></div>
+            <span class="qr-caption">Scan to open Control PC with this code pre-filled</span>
+          </aside>
+        </div>
+
+        <footer class="standby-footer-note">
+          <span>StageBeam Receiver</span>
+          <span>·</span>
+          <span>Press <kbd>F</kbd> for Fullscreen</span>
+          <span>·</span>
+          <a href="/">Home</a>
+          <span>·</span>
+          <a href="/privacy">Privacy</a>
+        </footer>
+      </section>
+
+      <!-- Gentle prompt shown only if stream arrives while not yet in fullscreen -->
+      <div class="fs-toast is-hidden" id="fsToast" role="status">
+        <span>Stream is live — click to fill the projector screen.</span>
+        <button type="button" class="btn btn-primary btn-sm" id="fsToastBtn">Go Fullscreen</button>
+      </div>
+
+      <!-- Auto-hiding minimal HUD (appears on mouse movement during projection) -->
+      <div class="projector-hud" id="projectorHud" aria-label="Projector controls">
+        <div class="hud-meta">
+          <span class="hud-dot" aria-hidden="true"></span>
+          <span class="hud-code" id="hudCode">------</span>
+          <span id="hudRes">Live</span>
+        </div>
+        <button type="button" class="hud-btn" id="hudFitBtn" title="Switch between Fit and Fill">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="M7 9h10v6H7z" />
+          </svg>
+          <span id="hudFitLabel">Fit</span>
+        </button>
+        <button type="button" class="hud-btn" id="hudFullscreenBtn" title="Toggle Fullscreen (F)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+            <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+            <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+          </svg>
+          <span id="hudFullscreenLabel">Fullscreen</span>
+        </button>
+        <button type="button" class="hud-btn is-danger" id="hudDisconnectBtn" title="Disconnect presenter">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+          <span>Disconnect</span>
+        </button>
+      </div>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="/vendor/qrcode.js"></script>
+    <script src="/vendor/peerjs.min.js"></script>
+    <script src="/common.js"></script>
+    <script src="/projector.js"></script>
+  </body>
+</html>

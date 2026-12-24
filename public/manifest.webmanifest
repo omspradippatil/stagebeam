@@ -1,0 +1,17 @@
+{
+  "name": "StageBeam — Projector Screen Share",
+  "short_name": "StageBeam",
+  "description": "Code-paired, screen-only WebRTC casting for distant projectors.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+certs/
+server.js
+README.md
+package.json
+.env*
+.git/
+node_modules/
+*.log
+.DS_Store

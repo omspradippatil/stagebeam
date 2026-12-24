@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy — StageBeam</title>
+    <meta name="description" content="How StageBeam protects your privacy with screen-only WebRTC streaming and zero video storage." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="page-shell ambient-bg">
+    <header class="site-header">
+      <div class="header-inner">
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="14" rx="2" />
+              <path d="M8 21h8" />
+              <path d="M12 17v4" />
+              <path d="M9 10l3-3 3 3" />
+              <path d="M12 7v6" />
+            </svg>
+          </span>
+          <span>StageBeam</span>
+        </a>
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a href="/" class="nav-link">Home</a>
+          <a href="/projector" class="nav-link">Projector</a>
+          <a href="/send" class="nav-link">Control PC</a>
+          <a href="/#faq" class="nav-link">FAQ</a>
+        </nav>
+        <div class="header-actions">
+          <a href="/projector" class="btn btn-primary btn-sm">Launch Projector</a>
+        </div>
+        <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="mobileNav" aria-label="Toggle navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+      <nav class="mobile-nav" id="mobileNav" aria-label="Mobile navigation">
+        <a href="/">Home</a>
+        <a href="/projector">Projector Screen</a>
+        <a href="/send">Control PC</a>
+        <a href="/terms">Terms of Use</a>
+      </nav>
+    </header>
+
+    <main class="prose-main">
+      <h1>Privacy Policy</h1>
+      <p class="prose-updated">Last updated: December 2026</p>
+
+      <p>StageBeam is designed to share a computer screen to a projector display with minimal data exposure and zero video storage.</p>
+
+      <h2>1. Screen-Only Capture</h2>
+      <ul>
+        <li>StageBeam never requests access to your webcam, microphone, location, or device files.</li>
+        <li>Screen capture uses <code>getDisplayMedia({ video, audio: false })</code> and explicitly stops any unexpected audio tracks.</li>
+        <li>Video playback on the Projector Screen is strictly muted.</li>
+      </ul>
+
+      <h2>2. Peer-to-Peer Streaming</h2>
+      <p>Once paired with a 6-digit code, video flows directly between your Control PC and Projector PC using encrypted WebRTC (DTLS-SRTP). StageBeam does not record, screenshot, inspect, or store any video frames.</p>
+
+      <h2>3. Pairing &amp; Signaling Metadata</h2>
+      <p>When hosted on the cloud, temporary signaling metadata (ephemeral 6-digit room ID and WebRTC session handshake messages) is relayed over encrypted WebSocket (WSS) via PeerJS signaling infrastructure (<code>0.peerjs.com</code>) and standard public STUN servers (Google and Cloudflare) to discover peer network addresses. This data is used solely to establish the live connection and is not retained by StageBeam.</p>
+
+      <h2>4. Cookies &amp; Tracking</h2>
+      <p>StageBeam does not require accounts, sets no advertising or analytics cookies, and does not sell or share user data.</p>
+
+      <h2>5. Local Offline Mode</h2>
+      <p>If you run StageBeam using the bundled local Node.js server, all signaling stays strictly inside your own local network without contacting external signaling services.</p>
+
+      <p style="margin-top: 32px;"><a href="/">← Back to StageBeam Home</a></p>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom" style="padding-top: 0;">
+          <span>© <span data-year>2026</span> StageBeam. All rights reserved.</span>
+          <div class="footer-bottom-links">
+            <a href="/">Home</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+    <script src="/common.js"></script>
+  </body>
+</html>

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Terms of Use — StageBeam</title>
+    <meta name="description" content="Terms of Use for the StageBeam wireless projector screen sharing web app." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="page-shell ambient-bg">
+    <header class="site-header">
+      <div class="header-inner">
+        <a href="/" class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="14" rx="2" />
+              <path d="M8 21h8" />
+              <path d="M12 17v4" />
+              <path d="M9 10l3-3 3 3" />
+              <path d="M12 7v6" />
+            </svg>
+          </span>
+          <span>StageBeam</span>
+        </a>
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a href="/" class="nav-link">Home</a>
+          <a href="/projector" class="nav-link">Projector</a>
+          <a href="/send" class="nav-link">Control PC</a>
+          <a href="/#faq" class="nav-link">FAQ</a>
+        </nav>
+        <div class="header-actions">
+          <a href="/projector" class="btn btn-primary btn-sm">Launch Projector</a>
+        </div>
+        <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="mobileNav" aria-label="Toggle navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+      <nav class="mobile-nav" id="mobileNav" aria-label="Mobile navigation">
+        <a href="/">Home</a>
+        <a href="/projector">Projector Screen</a>
+        <a href="/send">Control PC</a>
+        <a href="/privacy">Privacy Policy</a>
+      </nav>
+    </header>
+
+    <main class="prose-main">
+      <h1>Terms of Use</h1>
+      <p class="prose-updated">Last updated: December 2026</p>
+
+      <p>By using StageBeam, you agree to the following simple terms:</p>
+
+      <h2>1. Authorized Use</h2>
+      <p>You may only share content you have the right to display and only connect to projector displays you own or are authorized to operate.</p>
+
+      <h2>2. Pairing Code Security</h2>
+      <p>Anyone who sees an active 6-digit pairing code may attempt to connect. Rotate the code using <strong>New Code</strong> whenever a presentation ends or if you need to revoke an active session.</p>
+
+      <h2>3. Service Availability</h2>
+      <p>StageBeam is provided “as is” without warranties of uninterrupted availability. Cloud signaling depends on browser WebRTC support, network firewall/NAT conditions, and third-party STUN/PeerJS signaling availability. For critical offline events, you can run the local Node.js server included in the project.</p>
+
+      <h2>4. Limitation of Liability</h2>
+      <p>To the maximum extent permitted by law, StageBeam and its maintainers are not liable for any indirect, incidental, or consequential damages resulting from use or temporary unavailability of the service.</p>
+
+      <p style="margin-top: 32px;"><a href="/">← Back to StageBeam Home</a></p>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-bottom" style="padding-top: 0;">
+          <span>© <span data-year>2026</span> StageBeam. All rights reserved.</span>
+          <div class="footer-bottom-links">
+            <a href="/">Home</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+    <script src="/common.js"></script>
+  </body>
+</html>

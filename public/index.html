@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StageBeam — Wireless Projector Screen Casting by 6-Digit Code</title>
+    <meta name="description" content="Connect a distant Control PC to any Projector PC using a 6-digit code. Stream only your screen video in full screen — zero audio, zero camera, zero installs." />
+    <meta name="theme-color" content="#2563eb" />
+    <meta property="og:title" content="StageBeam — Wireless Projector Screen Casting" />
+    <meta property="og:description" content="Pair with a 6-digit code and project only your screen in full screen over encrypted peer-to-peer WebRTC." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="StageBeam — Wireless Projector Screen Casting" />
+    <meta name="twitter:description" content="Code-paired, screen-only WebRTC casting for distant projectors." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="page-shell ambient-bg">
+    <header class="site-header">
+      <div class="header-inner">
+        <a href="/" class="brand" aria-label="StageBeam Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="14" rx="2" />
+              <path d="M8 21h8" />
+              <path d="M12 17v4" />
+              <path d="M9 10l3-3 3 3" />
+              <path d="M12 7v6" />
+            </svg>
+          </span>
+          <span>StageBeam</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a href="/" class="nav-link is-active">Home</a>
+          <a href="/projector" class="nav-link">Projector</a>
+          <a href="/send" class="nav-link">Control PC</a>
+          <a href="#how-it-works" class="nav-link">How It Works</a>
+          <a href="#faq" class="nav-link">FAQ</a>
+        </nav>
+
+        <div class="header-actions">
+          <a href="/send" class="btn btn-secondary btn-sm">Enter Code</a>
+          <a href="/projector" class="btn btn-primary btn-sm">Launch Projector</a>
+        </div>
+
+        <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="mobileNav" aria-label="Toggle navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+
+      <nav class="mobile-nav" id="mobileNav" aria-label="Mobile navigation">
+        <a href="/" class="is-active">Home</a>
+        <a href="/projector">Projector Screen</a>
+        <a href="/send">Control PC</a>
+        <a href="#how-it-works">How It Works</a>
+        <a href="#features">Features</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero-section">
+        <div class="container">
+          <div class="hero-badge">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span>6-digit pairing · Screen-only · Encrypted P2P</span>
+          </div>
+
+          <h1>Cast your screen to a distant projector in seconds.</h1>
+          <p class="hero-subtitle">
+            Open <strong>Projector Screen</strong> on the computer plugged into your projector, then
+            type its 6-digit code from your <strong>Control PC</strong> anywhere in the room or online.
+            Only your screen video is shared — never your camera or microphone.
+          </p>
+
+          <div class="hero-cta-row">
+            <a href="/projector" class="btn btn-primary btn-lg">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+                <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+              </svg>
+              <span>Open Projector Screen</span>
+            </a>
+            <a href="/send" class="btn btn-secondary btn-lg">
+              <span>Enter 6-Digit Code</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14" />
+                <path d="m12 5 7 7-7 7" />
+              </svg>
+            </a>
+          </div>
+
+          <div class="role-grid" aria-label="Choose device role">
+            <a href="/projector" class="role-card role-projector">
+              <div class="role-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 7 3 5" />
+                  <path d="M9 6V3" />
+                  <path d="m13 7 2-2" />
+                  <circle cx="9" cy="13" r="3" />
+                  <path d="M11.83 12H20a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h2.17" />
+                  <path d="M16 16h2" />
+                </svg>
+              </div>
+              <h2>Projector Screen</h2>
+              <p>
+                Open on the PC connected to the projector. Shows a giant 6-digit code and scannable QR
+                code, then transitions straight into edge-to-edge full screen.
+              </p>
+              <span class="role-cta">
+                <span>Launch Receiver Display</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" />
+                  <path d="m12 5 7 7-7 7" />
+                </svg>
+              </span>
+            </a>
+
+            <a href="/send" class="role-card role-sender">
+              <div class="role-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <path d="M8 21h8" />
+                  <path d="M12 17v4" />
+                  <path d="M12 7v6" />
+                  <path d="m9 10 3-3 3 3" />
+                </svg>
+              </div>
+              <h2>Control PC</h2>
+              <p>
+                Open on your laptop far from the stage or booth. Enter the 6-digit code, pick any
+                screen, window, or tab, and control blanking and quality live.
+              </p>
+              <span class="role-cta">
+                <span>Connect &amp; Share Screen</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" />
+                  <path d="m12 5 7 7-7 7" />
+                </svg>
+              </span>
+            </a>
+          </div>
+
+          <div class="trust-bar" aria-label="Core guarantees">
+            <span class="trust-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+              No software install
+            </span>
+            <span class="trust-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+              Zero audio or camera access
+            </span>
+            <span class="trust-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+              DTLS-SRTP encrypted WebRTC
+            </span>
+            <span class="trust-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+              Works in Chrome, Edge, Firefox &amp; Safari
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="how-it-works">
+        <div class="container">
+          <div class="section-header">
+            <span class="section-eyebrow">How It Works</span>
+            <h2>Three steps from desk to projector</h2>
+            <p>Built for classrooms, auditoriums, churches, offices, and events where the projector sits far from the operator.</p>
+          </div>
+
+          <div class="steps-grid">
+            <article class="step-card">
+              <div class="step-num" aria-hidden="true">01</div>
+              <h3>Open the Projector Screen</h3>
+              <p>Visit <code>/projector</code> on the display computer and press <strong>F</strong> (or click Fullscreen). A fresh 6-digit code and QR link appear immediately.</p>
+            </article>
+            <article class="step-card">
+              <div class="step-num" aria-hidden="true">02</div>
+              <h3>Pair from the Control PC</h3>
+              <p>Open <code>/send</code> on your distant computer, enter or paste the 6-digit code, and click <strong>Connect to Projector</strong>. Both screens confirm pairing instantly.</p>
+            </article>
+            <article class="step-card">
+              <div class="step-num" aria-hidden="true">03</div>
+              <h3>Share Only Your Screen</h3>
+              <p>Choose a full monitor, app window, or browser tab. StageBeam streams video directly to the projector in crisp full screen with auto-hiding controls.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="features">
+        <div class="container">
+          <div class="section-header">
+            <span class="section-eyebrow">Built For Real Stages</span>
+            <h2>Every control an operator needs — nothing in the way</h2>
+            <p>Designed to stay invisible on the projector while giving clear feedback on the control desk.</p>
+          </div>
+
+          <div class="features-grid">
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 10h.01M12 10h.01M16 10h.01M8 14h8" /></svg>
+              </div>
+              <h3>6-Digit Code &amp; QR Pairing</h3>
+              <p>Large tabular digits readable across a hall, plus a scannable QR code that pre-fills the pairing link automatically.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="m9 12 2 2 4-4" /></svg>
+              </div>
+              <h3>Strict Screen-Only Capture</h3>
+              <p>Hard-coded to request video only (<code>audio: false</code>), strips any extra audio tracks, and mutes the projector player.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" /></svg>
+              </div>
+              <h3>True Fullscreen &amp; Wake Lock</h3>
+              <p>Edge-to-edge black canvas with Fit/Fill toggle, auto-hiding cursor and HUD after 2.5 seconds, and automatic screen sleep prevention.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+              </div>
+              <h3>Instant Blank Curtain</h3>
+              <p>Press <strong>B</strong> from the Control PC to fade the projector to solid black while checking notes or switching apps privately.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></svg>
+              </div>
+              <h3>Seamless Screen Switching</h3>
+              <p>Swap between slides, browser tabs, or a second monitor via WebRTC <code>replaceTrack</code> without dropping the projector connection.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg>
+              </div>
+              <h3>Live Quality Profiles</h3>
+              <p>Choose Sharp Text (15 fps), Balanced (30 fps), or Smooth Motion (60 fps) with real-time resolution, FPS, and bitrate readout.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="security">
+        <div class="container">
+          <div class="security-card">
+            <div>
+              <span class="section-eyebrow">Privacy &amp; Security</span>
+              <h2>Your screen travels peer-to-peer — never recorded.</h2>
+              <p>
+                StageBeam connects browsers directly using encrypted WebRTC (DTLS-SRTP). Our servers only
+                serve the web app and never store, proxy, or record your screen video.
+              </p>
+              <a href="/privacy" class="btn btn-secondary btn-sm">Read Privacy Policy</a>
+            </div>
+            <ul class="security-list">
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>Session-locked: only one Control PC at a time</span>
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>Strict CSP, HSTS &amp; Permissions-Policy headers</span>
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>One-click code rotation disconnects previous peer</span>
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span>No accounts, no cookies, no video storage</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="shortcuts">
+        <div class="container">
+          <div class="section-header">
+            <span class="section-eyebrow">Quick Reference</span>
+            <h2>Keyboard shortcuts</h2>
+            <p>Fast control during live events without digging through menus.</p>
+          </div>
+          <div class="shortcuts-wrap">
+            <table class="shortcuts-table">
+              <thead>
+                <tr>
+                  <th>Device</th>
+                  <th>Shortcut</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Projector PC</td>
+                  <td><kbd>F</kbd> or Double-click</td>
+                  <td>Toggle edge-to-edge fullscreen</td>
+                </tr>
+                <tr>
+                  <td>Projector PC</td>
+                  <td><kbd>R</kbd></td>
+                  <td>Generate a new 6-digit pairing code (when idle)</td>
+                </tr>
+                <tr>
+                  <td>Control PC</td>
+                  <td><kbd>B</kbd></td>
+                  <td>Blank / resume the projector screen privately</td>
+                </tr>
+                <tr>
+                  <td>Control PC</td>
+                  <td><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>V</kbd></td>
+                  <td>Paste a full 6-digit code straight into the input</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="faq">
+        <div class="container">
+          <div class="section-header">
+            <span class="section-eyebrow">FAQ</span>
+            <h2>Common questions</h2>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item">
+              <summary>Does StageBeam work across different Wi-Fi networks or over the internet?</summary>
+              <p>Yes. When hosted on HTTPS, StageBeam uses encrypted WebRTC signaling so a Control PC and Projector PC can pair from the same room, another floor, or a completely different network.</p>
+            </details>
+            <details class="faq-item">
+              <summary>Does it share my webcam, microphone, or computer audio?</summary>
+              <p>No. StageBeam strictly requests screen video only (<code>audio: false</code>), removes any unexpected audio track, and keeps the projector video element muted at all times.</p>
+            </details>
+            <details class="faq-item">
+              <summary>Why do I have to click “Fullscreen” once on the Projector PC?</summary>
+              <p>Modern browsers require a click or key press before entering fullscreen for security reasons. Once you click Fullscreen (or press <strong>F</strong>) on the waiting screen, StageBeam stays in fullscreen automatically when the screen share begins.</p>
+            </details>
+            <details class="faq-item">
+              <summary>What happens if another presenter tries to enter my code?</summary>
+              <p>Only one Control PC can connect at a time. A second device sees an “already connected” warning unless the operator explicitly chooses to take over the session — or you can press <strong>New Code</strong> to revoke access immediately.</p>
+            </details>
+            <details class="faq-item">
+              <summary>Can I run StageBeam completely offline on a local Wi-Fi hotspot?</summary>
+              <p>Yes. The repository includes a zero-dependency Node.js server with built-in WebSocket signaling and automatic local HTTPS certificate generation so it works even with no internet connection.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="cta-band">
+            <h2>Ready to project?</h2>
+            <p>Open the Projector Screen on your display computer and connect from anywhere with a 6-digit code.</p>
+            <div class="hero-cta-row" style="margin-bottom: 0;">
+              <a href="/projector" class="btn btn-primary btn-lg">Launch Projector Screen</a>
+              <a href="/send" class="btn btn-secondary btn-lg">Open Control PC</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <a href="/" class="brand">
+              <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <path d="M8 21h8" />
+                  <path d="M12 17v4" />
+                  <path d="M9 10l3-3 3 3" />
+                  <path d="M12 7v6" />
+                </svg>
+              </span>
+              <span>StageBeam</span>
+            </a>
+            <p>Zero-install, 6-digit code projector casting built for crisp presentations, live demos, and distraction-free full screen display.</p>
+            <div class="footer-badges">
+              <span class="footer-chip">Screen-Only</span>
+              <span class="footer-chip">DTLS-SRTP P2P</span>
+              <span class="footer-chip">HTTPS Ready</span>
+            </div>
+          </div>
+
+          <div class="footer-col">
+            <h3>Product</h3>
+            <ul>
+              <li><a href="/projector">Projector Screen</a></li>
+              <li><a href="/send">Control PC</a></li>
+              <li><a href="/#how-it-works">How It Works</a></li>
+              <li><a href="/#features">Features</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h3>Resources</h3>
+            <ul>
+              <li><a href="/#shortcuts">Keyboard Shortcuts</a></li>
+              <li><a href="/#security">Security Overview</a></li>
+              <li><a href="/#faq">FAQ</a></li>
+              <li><a href="/api/health">System Status</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h3>Legal</h3>
+            <ul>
+              <li><a href="/privacy">Privacy Policy</a></li>
+              <li><a href="/terms">Terms of Use</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span>© <span data-year>2026</span> StageBeam. All rights reserved.</span>
+          <div class="footer-bottom-links">
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+            <a href="/projector">Projector</a>
+            <a href="/send">Control PC</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <script src="/common.js"></script>
+  </body>
+</html>
