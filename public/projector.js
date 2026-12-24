@@ -14,7 +14,9 @@
   const stage = document.getElementById('stage');
   const remoteVideo = document.getElementById('remoteVideo');
   const relayCanvas = document.getElementById('relayCanvas');
-  const relayCtx = relayCanvas.getContext('2d', { alpha: false });
+  const relayCtx =
+    relayCanvas.getContext('2d', { alpha: false, desynchronized: true }) ||
+    relayCanvas.getContext('2d', { alpha: false });
   const blankCurtain = document.getElementById('blankCurtain');
   const standbyScreen = document.getElementById('standbyScreen');
 
@@ -139,23 +141,7 @@
     }
   }
 
-  function computeBaseShareUrl(info) {
-    const hostIsLocal =
-      location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-    if (
-      info.mode === 'local-ws' &&
-      hostIsLocal &&
-      Array.isArray(info.lanIps) &&
-      info.lanIps.length > 0
-    ) {
-      const ip = info.lanIps[0];
-      return info.httpsEnabled
-        ? `https://${ip}:${info.httpsPort}/send`
-        : `http://${ip}:${info.httpPort}/send`;
-    }
-    if (info.mode === 'local-ws' && info.httpsEnabled && location.protocol === 'http:') {
-      return `https://${location.hostname}:${info.httpsPort}/send`;
-    }
+  function computeBaseShareUrl() {
     return `${location.origin}/send`;
   }
 
@@ -296,10 +282,15 @@
     }
 
     relayDecoding = true;
+    let acked = false;
     try {
       const mime = detectImageMime(frame.payload);
       const blob = new Blob([frame.payload], { type: mime });
       const bitmap = await createImageBitmap(blob);
+
+      // Ack right after decode completes so the sender overlaps the next frame's encode + RTT!
+      sendJson({ type: 'relay-ack', seq: frame.seq });
+      acked = true;
 
       if (relayCanvas.width !== bitmap.width || relayCanvas.height !== bitmap.height) {
         relayCanvas.width = bitmap.width;
@@ -318,7 +309,7 @@
       console.error('[StageBeam] Relay decode error:', err);
     } finally {
       relayDecoding = false;
-      sendJson({ type: 'relay-ack', seq: frame.seq });
+      if (!acked) sendJson({ type: 'relay-ack', seq: frame.seq });
     }
   }
 
@@ -459,9 +450,6 @@
 
     ws.addEventListener('open', () => {
       setStatus('waiting', 'Ready to pair');
-      if (serverInfo && serverInfo.mode === 'local-ws') {
-        sendJson({ type: 'register-projector', preferredCode: codeToUse });
-      }
       pingTimer = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN) {
           sendJson({ type: 'ping' });
@@ -582,14 +570,10 @@
   function refreshPairingCode() {
     closePeerConnection();
     updateLiveView(false);
-    if (serverInfo && serverInfo.mode === 'local-ws') {
-      sendJson({ type: 'refresh-code' });
-    } else {
-      sendJson({ type: 'kick-sender' });
-      const newCode = generateSixDigitCode();
-      intentionalClose = true;
-      connectSignaling(newCode);
-    }
+    sendJson({ type: 'kick-sender' });
+    const newCode = generateSixDigitCode();
+    intentionalClose = true;
+    connectSignaling(newCode);
     showToast('Generated new pairing code');
   }
 

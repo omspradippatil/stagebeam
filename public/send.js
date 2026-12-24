@@ -71,16 +71,18 @@
   let lastBytesSent = 0;
   let lastStatsTime = 0;
 
-  // Relay Frame Encoder State (WSS Binary Relay Fallback)
+  // Relay Frame Encoder State (Pipelined Fast WSS Binary Relay)
+  const MAX_RELAY_IN_FLIGHT = 2;
   let relayActive = false;
   let relayTimer = null;
   let relaySeq = 0;
-  let relayInFlight = false;
+  let relayInFlightCount = 0;
   let relayAckTimer = null;
   let relayBytesWindow = 0;
   let relayFramesWindow = 0;
   let relayWindowStart = 0;
-  let relayCanvas = document.createElement('canvas');
+  let hasOffscreen = typeof OffscreenCanvas !== 'undefined';
+  let relayCanvas = hasOffscreen ? new OffscreenCanvas(1280, 720) : document.createElement('canvas');
   let relayCtx = relayCanvas.getContext('2d', { alpha: false });
   let diffCanvas = document.createElement('canvas');
   diffCanvas.width = 32;
@@ -152,23 +154,12 @@
     digitInputs[0].focus();
   }
 
-  function checkSecureContext(info) {
+  function checkSecureContext() {
     const hasDisplayMedia = Boolean(
       navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function'
     );
     if (window.isSecureContext && hasDisplayMedia) return;
-
     insecureBanner.classList.remove('is-hidden');
-    if (info && info.mode === 'local-ws' && info.httpsEnabled) {
-      const httpsUrl = `https://${location.hostname}:${info.httpsPort}/send`;
-      insecureBannerBody.textContent = '';
-      const t1 = document.createTextNode('Your browser requires HTTPS to share your screen from another PC. ');
-      const a = document.createElement('a');
-      a.href = httpsUrl;
-      a.textContent = `Switch to ${httpsUrl}`;
-      const t2 = document.createTextNode(' (accept the local certificate prompt once).');
-      insecureBannerBody.append(t1, a, t2);
-    }
   }
 
   function updateSharingUI(active) {
@@ -227,9 +218,6 @@
     ws.binaryType = 'arraybuffer';
 
     ws.addEventListener('open', () => {
-      if (serverInfo && serverInfo.mode === 'local-ws') {
-        sendJson({ type: 'join-room', code, takeover: Boolean(takeover) });
-      }
       pingTimer = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN) {
           sendJson({ type: 'ping' });
@@ -259,8 +247,8 @@
 
         case 'relay-ack':
           if (relayActive) {
-            relayInFlight = false;
-            clearTimeout(relayAckTimer);
+            relayInFlightCount = Math.max(0, relayInFlightCount - 1);
+            if (relayInFlightCount === 0) clearTimeout(relayAckTimer);
           }
           break;
 
@@ -537,7 +525,7 @@
 
   function stopRelayStream() {
     relayActive = false;
-    relayInFlight = false;
+    relayInFlightCount = 0;
     prevDiffData = null;
     clearTimeout(relayTimer);
     clearTimeout(relayAckTimer);
@@ -567,30 +555,33 @@
     return false;
   }
 
-  function canvasToBlob(canvas, type, quality) {
-    return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  function encodeCanvasBlob(type, quality) {
+    if (hasOffscreen && typeof relayCanvas.convertToBlob === 'function') {
+      return relayCanvas.convertToBlob({ type, quality });
+    }
+    return new Promise((resolve) => relayCanvas.toBlob(resolve, type, quality));
   }
 
   /**
-   * Encode the current frame so it ALWAYS fits safely under Cloudflare Durable Object's
-   * 1 MB WebSocket frame cap — never silently dropping detailed 1080p/4K screens to black!
+   * Fast hardware-friendly frame encoder (JPEG for smooth FPS, WebP for Sharp Text).
+   * Always fits safely under Cloudflare Durable Object's 1 MB WebSocket frame cap.
    */
-  async function encodeSafeRelayFrame(sourceVideo, targetQuality) {
+  async function encodeSafeRelayFrame(sourceVideo, preset) {
     const srcW = sourceVideo.videoWidth;
     const srcH = sourceVideo.videoHeight;
     if (!srcW || !srcH) return null;
 
     const MAX_BYTES = 920 * 1024;
-    // Cap very large Retina/4K relay frames at 1920px wide for fast smooth delivery;
-    // Direct P2P WebRTC still sends 100% native 4K with zero limit.
-    const baseScale = srcW > 1920 ? 1920 / srcW : 1.0;
+    const maxWidth = preset.relayMaxWidth || 1920;
+    const baseScale = srcW > maxWidth ? maxWidth / srcW : 1.0;
+    const primaryType = preset.relayMime || 'image/jpeg';
+    const primaryQuality = preset.relayQuality || 0.82;
 
     const attempts = [
-      { scale: baseScale, type: 'image/webp', quality: targetQuality },
-      { scale: baseScale, type: 'image/jpeg', quality: Math.min(0.84, targetQuality) },
+      { scale: baseScale, type: primaryType, quality: primaryQuality },
       { scale: baseScale, type: 'image/jpeg', quality: 0.65 },
-      { scale: baseScale * 0.75, type: 'image/jpeg', quality: 0.68 },
-      { scale: baseScale * 0.55, type: 'image/jpeg', quality: 0.6 },
+      { scale: baseScale * 0.78, type: 'image/jpeg', quality: 0.66 },
+      { scale: baseScale * 0.6, type: 'image/jpeg', quality: 0.6 },
     ];
 
     for (const step of attempts) {
@@ -604,7 +595,19 @@
       relayCtx.imageSmoothingQuality = 'high';
       relayCtx.drawImage(sourceVideo, 0, 0, w, h);
 
-      const blob = await canvasToBlob(relayCanvas, step.type, step.quality);
+      let blob;
+      try {
+        blob = await encodeCanvasBlob(step.type, step.quality);
+      } catch {
+        hasOffscreen = false;
+        relayCanvas = document.createElement('canvas');
+        relayCtx = relayCanvas.getContext('2d', { alpha: false });
+        relayCanvas.width = w;
+        relayCanvas.height = h;
+        relayCtx.drawImage(sourceVideo, 0, 0, w, h);
+        blob = await new Promise((resolve) => relayCanvas.toBlob(resolve, 'image/jpeg', step.quality));
+      }
+
       if (blob && blob.size > 0 && blob.size <= MAX_BYTES) {
         return { blob, w, h };
       }
@@ -621,59 +624,59 @@
     activeTransport = 'relay';
     relayActive = true;
     relaySeq = 0;
-    relayInFlight = false;
+    relayInFlightCount = 0;
     relayBytesWindow = 0;
     relayFramesWindow = 0;
     relayWindowStart = performance.now();
     prevDiffData = null;
 
     updateBlankUI();
-    metricState.textContent = 'WebP · Relay';
+    metricState.textContent = 'Relay';
     sendJson({ type: 'transport-mode', transport: 'relay' });
     sendJson({ type: 'share-state', sharing: true, transport: 'relay' });
 
     const pumpFrame = async () => {
       if (!relayActive || !localStream || isIntentionalStop) return;
       const preset = QUALITY_PRESETS[selectedPreset] || QUALITY_PRESETS.full;
-      const targetInterval = Math.round(1000 / (preset.relayFps || 8));
+      const targetInterval = Math.round(1000 / (preset.relayFps || 18));
+      const frameStart = performance.now();
 
-      // Keep localPreview actively playing so drawImage never captures empty/black frames
       if (localPreview.paused && localStream) {
         localPreview.play().catch(() => {});
       }
 
       if (
-        !relayInFlight &&
+        relayInFlightCount < MAX_RELAY_IN_FLIGHT &&
         ws &&
         ws.readyState === WebSocket.OPEN &&
-        ws.bufferedAmount < 512 * 1024 &&
+        ws.bufferedAmount < 768 * 1024 &&
         localPreview.readyState >= 2 &&
         localPreview.videoWidth > 0 &&
         localPreview.videoHeight > 0
       ) {
         if (!preset.relaySkipStatic || hasFrameChanged()) {
-          const encoded = await encodeSafeRelayFrame(localPreview, preset.relayQuality || 0.86);
+          const encoded = await encodeSafeRelayFrame(localPreview, preset);
           if (encoded && relayActive && ws.readyState === WebSocket.OPEN) {
             const bytes = new Uint8Array(await encoded.blob.arrayBuffer());
             relaySeq += 1;
             const packet = encodeRelayFrame(relaySeq, encoded.w, encoded.h, bytes);
-            relayInFlight = true;
+            relayInFlightCount += 1;
             clearTimeout(relayAckTimer);
-            relayAckTimer = setTimeout(() => { relayInFlight = false; }, 2200);
+            relayAckTimer = setTimeout(() => { relayInFlightCount = 0; }, 1600);
             ws.send(packet);
 
-            const codecTag = encoded.blob.type === 'image/jpeg' ? 'JPEG' : 'WebP';
+            const codecTag = encoded.blob.type === 'image/webp' ? 'WebP' : 'JPEG';
             relayBytesWindow += packet.byteLength;
             relayFramesWindow += 1;
             const now = performance.now();
             const dt = (now - relayWindowStart) / 1000;
-            if (dt >= 1.0 || relaySeq === 1) {
-              const safeDt = Math.max(dt, 0.2);
+            if (dt >= 0.8 || relaySeq === 1) {
+              const safeDt = Math.max(dt, 0.15);
               metricRes.textContent = `${encoded.w}×${encoded.h}`;
               metricFps.textContent = `${Math.max(1, Math.round(relayFramesWindow / safeDt))} fps`;
               metricBitrate.textContent = `${((relayBytesWindow * 8) / safeDt / 1_000_000).toFixed(1)} Mbps`;
               metricState.textContent = `${codecTag} · Relay`;
-              if (dt >= 1.0) {
+              if (dt >= 0.8) {
                 relayBytesWindow = 0;
                 relayFramesWindow = 0;
                 relayWindowStart = now;
@@ -684,7 +687,9 @@
       }
 
       if (relayActive) {
-        relayTimer = setTimeout(pumpFrame, targetInterval);
+        const elapsed = performance.now() - frameStart;
+        const delay = Math.max(4, targetInterval - elapsed);
+        relayTimer = setTimeout(pumpFrame, delay);
       }
     };
 

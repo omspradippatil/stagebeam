@@ -363,8 +363,8 @@
               <p>Only one Control PC can connect at a time. A second device sees an “already connected” warning unless the operator explicitly chooses to take over the session — or you can press <strong>New Code</strong> to revoke access immediately.</p>
             </details>
             <details class="faq-item">
-              <summary>Can I run StageBeam completely offline on a local Wi-Fi hotspot?</summary>
-              <p>Yes. The repository includes a zero-dependency Node.js server with built-in WebSocket signaling and automatic local HTTPS certificate generation so it works even with no internet connection.</p>
+              <summary>What if a firewall, VPN, or mobile hotspot blocks direct peer-to-peer streaming?</summary>
+              <p>StageBeam runs in <strong>Auto (Hybrid)</strong> mode. It tries fast direct P2P WebRTC first, and if blocked, automatically switches to the encrypted Cloud Relay over HTTPS/WSS port 443 — or you can pick <strong>Cloud Relay</strong> manually anytime.</p>
             </details>
           </div>
         </div>

@@ -64,14 +64,11 @@
       <h2>2. Peer-to-Peer Streaming</h2>
       <p>Once paired with a 6-digit code, video flows directly between your Control PC and Projector PC using encrypted WebRTC (DTLS-SRTP). StageBeam does not record, screenshot, inspect, or store any video frames.</p>
 
-      <h2>3. Pairing &amp; Signaling Metadata</h2>
-      <p>When hosted on the cloud, temporary signaling metadata (ephemeral 6-digit room ID and WebRTC session handshake messages) is relayed over encrypted WebSocket (WSS) via PeerJS signaling infrastructure (<code>0.peerjs.com</code>) and standard public STUN servers (Google and Cloudflare) to discover peer network addresses. This data is used solely to establish the live connection and is not retained by StageBeam.</p>
+      <h2>3. Pairing &amp; Signaling Infrastructure</h2>
+      <p>Temporary pairing metadata (ephemeral 6-digit room ID and WebRTC session handshake messages) is relayed over encrypted WebSocket (WSS port 443) via StageBeam's Cloudflare Workers Durable Object relay. When direct P2P is blocked by a network firewall, ephemeral screen frames pass through memory only to reach the paired projector and are never written to disk or stored.</p>
 
       <h2>4. Cookies &amp; Tracking</h2>
       <p>StageBeam does not require accounts, sets no advertising or analytics cookies, and does not sell or share user data.</p>
-
-      <h2>5. Local Offline Mode</h2>
-      <p>If you run StageBeam using the bundled local Node.js server, all signaling stays strictly inside your own local network without contacting external signaling services.</p>
 
       <p style="margin-top: 32px;"><a href="/">← Back to StageBeam Home</a></p>
     </main>

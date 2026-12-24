@@ -8,7 +8,7 @@
     { urls: 'stun:stun.cloudflare.com:3478' },
   ];
 
-  // Video quality presets (Full native resolution default)
+  // Video quality presets (Full native resolution default — tuned for smooth FPS + crisp clarity)
   const QUALITY_PRESETS = {
     full: {
       label: 'Full Quality',
@@ -19,9 +19,11 @@
       maxBitrate: 12_000_000,
       contentHint: 'detail',
       degradationPreference: 'maintain-resolution',
-      playoutDelaySec: 0.2,
-      relayFps: 8,
-      relayQuality: 0.86,
+      playoutDelaySec: 0.12,
+      relayFps: 18,
+      relayMaxWidth: 1920,
+      relayMime: 'image/jpeg',
+      relayQuality: 0.84,
       relaySkipStatic: false,
     },
     ultra: {
@@ -33,8 +35,10 @@
       maxBitrate: 20_000_000,
       contentHint: 'motion',
       degradationPreference: 'maintain-resolution',
-      playoutDelaySec: 0.16,
-      relayFps: 15,
+      playoutDelaySec: 0.08,
+      relayFps: 24,
+      relayMaxWidth: 1600,
+      relayMime: 'image/jpeg',
       relayQuality: 0.78,
       relaySkipStatic: false,
     },
@@ -47,8 +51,10 @@
       maxBitrate: 6_000_000,
       contentHint: 'detail',
       degradationPreference: 'maintain-resolution',
-      playoutDelaySec: 0.15,
-      relayFps: 10,
+      playoutDelaySec: 0.1,
+      relayFps: 20,
+      relayMaxWidth: 1440,
+      relayMime: 'image/jpeg',
       relayQuality: 0.76,
       relaySkipStatic: false,
     },
@@ -61,8 +67,10 @@
       maxBitrate: 3_500_000,
       contentHint: 'detail',
       degradationPreference: 'maintain-resolution',
-      playoutDelaySec: 0.25,
-      relayFps: 4,
+      playoutDelaySec: 0.2,
+      relayFps: 6,
+      relayMaxWidth: 1920,
+      relayMime: 'image/webp',
       relayQuality: 0.9,
       relaySkipStatic: true,
     },
@@ -79,7 +87,6 @@
         httpsEnabled: location.protocol === 'https:',
         relayWsUrl: DEFAULT_RELAY_WS_URL,
         iceServers: DEFAULT_ICE_SERVERS,
-        lanIps: [],
       };
     }
   }
@@ -101,10 +108,6 @@
     return String(100000 + Math.floor(Math.random() * 900000));
   }
 
-  /**
-   * Prefer hardware-friendly sharp video codecs (H.264 High / VP9 / AV1)
-   * strictly BEFORE createOffer().
-   */
   function preferHighQualityVideoCodec(pc) {
     if (!pc || typeof pc.getTransceivers !== 'function') return;
     if (typeof RTCRtpSender === 'undefined' || typeof RTCRtpSender.getCapabilities !== 'function') {
@@ -138,10 +141,6 @@
   }
 
   function buildWsUrl(info, role, code, takeover) {
-    if (info && info.mode === 'local-ws') {
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      return `${proto}//${location.host}/ws`;
-    }
     const base = (info && info.relayWsUrl) || DEFAULT_RELAY_WS_URL;
     const params = new URLSearchParams({ role });
     if (code) params.set('code', code);

@@ -1,13 +1,7 @@
 {
   "name": "stagebeam",
-  "version": "1.0.0",
-  "description": "StageBeam — Code-paired, screen-only WebRTC projector casting website",
-  "scripts": {
-    "start": "node server.js",
-    "start:http": "NO_HTTPS=1 node server.js"
-  },
-  "engines": {
-    "node": ">=18.0.0"
-  },
+  "version": "2.0.0",
+  "description": "StageBeam — Cloud hybrid P2P + WSS Relay wireless projector screen casting",
+  "private": true,
   "license": "MIT"
 }
