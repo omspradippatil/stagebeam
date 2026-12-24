@@ -8,6 +8,9 @@
     buildWsUrl,
     generateSixDigitCode,
     decodeRelayFrame,
+    isWebCodecsPacket,
+    decodeWebCodecsPacket,
+    base64ToBytes,
   } = window.StageBeam;
 
   // DOM
@@ -70,6 +73,9 @@
   let wakeLock = null;
   let intentionalClose = false;
   let relayDecoding = false;
+  let videoDecoder = null;
+  let decoderNeedsKey = true;
+  let decoderCodecLabel = 'H264';
 
   // ---------------------------------------------------------------------------
   // UI & Utilities
@@ -254,7 +260,103 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Relay Canvas Decoder (Firewall-Safe Hybrid Fallback over WSS Port 443)
+  // WebCodecs 30-60fps H.264/VP9/VP8 Relay Decoder
+  // ---------------------------------------------------------------------------
+
+  function closeVideoDecoder() {
+    decoderNeedsKey = true;
+    if (videoDecoder) {
+      try {
+        if (videoDecoder.state !== 'closed') videoDecoder.close();
+      } catch {}
+      videoDecoder = null;
+    }
+  }
+
+  function configureVideoDecoder(msg) {
+    if (typeof VideoDecoder === 'undefined' || !msg || !msg.codec) return;
+    closeVideoDecoder();
+
+    decoderCodecLabel = msg.codec.startsWith('avc1')
+      ? 'H264'
+      : msg.codec.startsWith('vp09')
+        ? 'VP9'
+        : msg.codec.toUpperCase();
+
+    try {
+      videoDecoder = new VideoDecoder({
+        output: (videoFrame) => {
+          try {
+            const w = videoFrame.displayWidth || videoFrame.codedWidth;
+            const h = videoFrame.displayHeight || videoFrame.codedHeight;
+            if (w && h && (relayCanvas.width !== w || relayCanvas.height !== h)) {
+              relayCanvas.width = w;
+              relayCanvas.height = h;
+            }
+            relayCtx.drawImage(videoFrame, 0, 0);
+            if (!isLive || activeTransport !== 'relay' || !relayCanvas.classList.contains('is-visible')) {
+              setStatus('live', 'Receiving (Cloud Relay)');
+              updateLiveView(true, 'relay');
+            }
+            updateResolutionLabel(relayCanvas.width, relayCanvas.height, `${decoderCodecLabel} Relay`);
+          } finally {
+            videoFrame.close();
+          }
+        },
+        error: (err) => {
+          console.error('[StageBeam] VideoDecoder error:', err);
+          decoderNeedsKey = true;
+          sendJson({ type: 'relay-keyframe' });
+        },
+      });
+
+      const cfg = {
+        codec: msg.codec,
+        optimizeForLatency: true,
+      };
+      if (msg.description) {
+        cfg.description = base64ToBytes(msg.description);
+      }
+      videoDecoder.configure(cfg);
+      decoderNeedsKey = true;
+      // Request an immediate keyframe so video paints instantaneously
+      sendJson({ type: 'relay-keyframe' });
+    } catch (err) {
+      console.error('[StageBeam] VideoDecoder configure error:', err);
+      closeVideoDecoder();
+    }
+  }
+
+  function handleWebCodecsChunk(ab) {
+    const pkt = decodeWebCodecsPacket(ab);
+    if (!pkt) return;
+    if (!videoDecoder || videoDecoder.state !== 'configured') {
+      sendJson({ type: 'relay-keyframe' });
+      return;
+    }
+    if (decoderNeedsKey) {
+      if (!pkt.isKey) {
+        sendJson({ type: 'relay-keyframe' });
+        return;
+      }
+      decoderNeedsKey = false;
+    }
+    try {
+      videoDecoder.decode(
+        new EncodedVideoChunk({
+          type: pkt.isKey ? 'key' : 'delta',
+          timestamp: pkt.timestamp,
+          data: pkt.data,
+        })
+      );
+    } catch {
+      decoderNeedsKey = true;
+      sendJson({ type: 'relay-keyframe' });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Relay Binary Frame Router (WebCodecs H.264/VP9/VP8 + JPEG/WebP Fallback)
   // ---------------------------------------------------------------------------
 
   function detectImageMime(arrayBuffer) {
@@ -273,6 +375,11 @@
 
   async function handleBinaryRelayFrame(data) {
     const ab = data instanceof Blob ? await data.arrayBuffer() : data;
+    if (isWebCodecsPacket(ab)) {
+      handleWebCodecsChunk(ab);
+      return;
+    }
+
     const frame = decodeRelayFrame(ab);
     if (!frame) return;
 
@@ -506,6 +613,10 @@
           }
           break;
 
+        case 'relay-codec':
+          configureVideoDecoder(msg);
+          break;
+
         case 'share-state':
           if (typeof msg.playoutDelaySec === 'number') {
             activePlayoutDelay = msg.playoutDelaySec;
@@ -517,6 +628,7 @@
             }
             updateBlankState(msg.blanked);
           } else {
+            closeVideoDecoder();
             closePeerConnection();
             updateLiveView(false);
             if (senderConnected) {
@@ -539,6 +651,7 @@
 
         case 'peer-left':
           senderConnected = false;
+          closeVideoDecoder();
           closePeerConnection();
           updateLiveView(false);
           pairingPulse.classList.remove('is-connected');

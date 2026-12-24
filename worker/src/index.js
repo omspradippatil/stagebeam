@@ -252,6 +252,24 @@ export class StageBeamRoom {
           }
           break;
 
+        case 'relay-keyframe':
+          if (role === 'projector' && this.projector === server && this.sender) {
+            this.sendJson(this.sender, { type: 'relay-keyframe' });
+          }
+          break;
+
+        case 'relay-codec':
+          if (role === 'sender' && this.sender === server && this.projector) {
+            this.sendJson(this.projector, {
+              type: 'relay-codec',
+              codec: msg.codec,
+              width: msg.width,
+              height: msg.height,
+              description: msg.description || null,
+            });
+          }
+          break;
+
         case 'quality-profile':
           if (role !== 'sender' || this.sender !== server) return;
           this.sendJson(this.projector, {

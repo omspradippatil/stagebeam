@@ -8,6 +8,8 @@
     buildWsUrl,
     preferHighQualityVideoCodec,
     encodeRelayFrame,
+    encodeWebCodecsPacket,
+    bytesToBase64,
   } = window.StageBeam;
 
   // DOM
@@ -71,7 +73,15 @@
   let lastBytesSent = 0;
   let lastStatsTime = 0;
 
-  // Relay Frame Encoder State (Pipelined Fast WSS Binary Relay)
+  // WebCodecs H.264/VP9/VP8 30-60fps Relay Encoder State
+  let wcEncoder = null;
+  let wcLoopTimer = null;
+  let wcRvfcHandle = null;
+  let wcForceKey = true;
+  let wcFrameIndex = 0;
+  let wcActiveCodecLabel = 'H264';
+  let wcUsingWebCodecs = false;
+  let wcStartTimeMs = 0;
   const MAX_RELAY_IN_FLIGHT = 2;
   let relayActive = false;
   let relayTimer = null;
@@ -249,6 +259,12 @@
           if (relayActive) {
             relayInFlightCount = Math.max(0, relayInFlightCount - 1);
             if (relayInFlightCount === 0) clearTimeout(relayAckTimer);
+          }
+          break;
+
+        case 'relay-keyframe':
+          if (wcEncoder && wcUsingWebCodecs) {
+            wcForceKey = true;
           }
           break;
 
@@ -527,10 +543,23 @@
     relayActive = false;
     relayInFlightCount = 0;
     prevDiffData = null;
+    wcUsingWebCodecs = false;
     clearTimeout(relayTimer);
     clearTimeout(relayAckTimer);
+    clearInterval(wcLoopTimer);
+    if (wcRvfcHandle !== null && typeof localPreview.cancelVideoFrameCallback === 'function') {
+      try { localPreview.cancelVideoFrameCallback(wcRvfcHandle); } catch {}
+    }
+    wcRvfcHandle = null;
+    wcLoopTimer = null;
     relayTimer = null;
     relayAckTimer = null;
+    if (wcEncoder) {
+      try {
+        if (wcEncoder.state !== 'closed') wcEncoder.close();
+      } catch {}
+      wcEncoder = null;
+    }
   }
 
   function hasFrameChanged() {
@@ -616,7 +645,159 @@
     return null;
   }
 
-  function startRelayStream() {
+  async function pickWebCodecsConfig(width, height, fps, bitrate) {
+    if (typeof VideoEncoder === 'undefined' || typeof VideoEncoder.isConfigSupported !== 'function') {
+      return null;
+    }
+    const candidates = [
+      { codec: 'avc1.42002a', avc: { format: 'annexb' }, label: 'H264' },
+      { codec: 'avc1.4d002a', avc: { format: 'annexb' }, label: 'H264' },
+      { codec: 'vp8', label: 'VP8' },
+      { codec: 'vp09.00.41.08', label: 'VP9' },
+    ];
+    for (const hw of ['prefer-hardware', 'no-preference']) {
+      for (const c of candidates) {
+        const cfg = {
+          codec: c.codec,
+          width,
+          height,
+          bitrate,
+          framerate: fps,
+          latencyMode: 'realtime',
+          hardwareAcceleration: hw,
+        };
+        if (c.avc) cfg.avc = c.avc;
+        try {
+          const support = await VideoEncoder.isConfigSupported(cfg);
+          if (support && support.supported) {
+            return { config: support.config || cfg, label: c.label };
+          }
+        } catch {}
+      }
+    }
+    return null;
+  }
+
+  async function tryStartWebCodecsRelay() {
+    if (typeof VideoEncoder === 'undefined' || !localStream || !ws || ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    // Wait briefly for videoWidth/Height to populate
+    let wait = 0;
+    while ((!localPreview.videoWidth || !localPreview.videoHeight) && wait < 20) {
+      await new Promise((r) => setTimeout(r, 50));
+      wait++;
+    }
+    const srcW = localPreview.videoWidth;
+    const srcH = localPreview.videoHeight;
+    if (!srcW || !srcH) return false;
+
+    const preset = QUALITY_PRESETS[selectedPreset] || QUALITY_PRESETS.full;
+    // Ensure even dimensions required by H.264 encoders
+    const width = srcW % 2 === 0 ? srcW : srcW - 1;
+    const height = srcH % 2 === 0 ? srcH : srcH - 1;
+    const fps = preset.frameRate || 30;
+    const bitrate = Math.min(preset.maxBitrate || 6_000_000, 6_000_000);
+
+    const chosen = await pickWebCodecsConfig(width, height, fps, bitrate);
+    if (!chosen || !relayActive) return false;
+
+    wcActiveCodecLabel = chosen.label;
+    wcUsingWebCodecs = true;
+    wcForceKey = true;
+    wcFrameIndex = 0;
+    wcStartTimeMs = performance.now();
+    let sentCodecHeader = false;
+    let firstDesc = null;
+
+    wcEncoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        if (!relayActive || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+        if (!sentCodecHeader) {
+          if (meta && meta.decoderConfig && meta.decoderConfig.description) {
+            firstDesc = bytesToBase64(meta.decoderConfig.description);
+          }
+          sendJson({
+            type: 'relay-codec',
+            codec: chosen.config.codec,
+            width,
+            height,
+            description: firstDesc,
+          });
+          sentCodecHeader = true;
+        }
+
+        // Protect Durable Object 1MB message limit & prevent socket backlog lag
+        if (chunk.byteLength > 950 * 1024) return;
+        if (ws.bufferedAmount > 1_200_000 && chunk.type !== 'key') {
+          wcForceKey = true;
+          return;
+        }
+
+        const raw = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(raw);
+        const packet = encodeWebCodecsPacket(chunk.type === 'key', chunk.timestamp, raw);
+        ws.send(packet);
+
+        relayBytesWindow += packet.byteLength;
+        relayFramesWindow += 1;
+        const now = performance.now();
+        const dt = (now - relayWindowStart) / 1000;
+        if (dt >= 0.75) {
+          metricRes.textContent = `${width}×${height}`;
+          metricFps.textContent = `${Math.round(relayFramesWindow / dt)} fps`;
+          metricBitrate.textContent = `${((relayBytesWindow * 8) / dt / 1_000_000).toFixed(1)} Mbps`;
+          metricState.textContent = `${wcActiveCodecLabel} · Relay`;
+          relayBytesWindow = 0;
+          relayFramesWindow = 0;
+          relayWindowStart = now;
+        }
+      },
+      error: (err) => {
+        console.error('[StageBeam] VideoEncoder error, falling back to JPEG relay:', err);
+        stopRelayStream();
+        if (localStream && !isIntentionalStop) {
+          startJpegRelayFallback();
+        }
+      },
+    });
+
+    try {
+      wcEncoder.configure(chosen.config);
+    } catch {
+      wcEncoder = null;
+      wcUsingWebCodecs = false;
+      return false;
+    }
+
+    const encodeCurrentFrame = () => {
+      if (!relayActive || !wcUsingWebCodecs || !wcEncoder || wcEncoder.state !== 'configured') return;
+      if (localPreview.readyState < 2 || !localPreview.videoWidth) return;
+      if (wcEncoder.encodeQueueSize > 3) return; // Drop instead of building delay!
+
+      const tsUs = Math.round((performance.now() - wcStartTimeMs) * 1000);
+      const keyEveryFrames = Math.max(30, fps * 2);
+      const isKey = wcForceKey || (wcFrameIndex % keyEveryFrames === 0);
+      wcForceKey = false;
+      wcFrameIndex += 1;
+
+      try {
+        const frame = new VideoFrame(localPreview, { timestamp: tsUs });
+        wcEncoder.encode(frame, { keyFrame: isKey });
+        frame.close();
+      } catch {
+        // Ignore transient frame error
+      }
+    };
+
+    const intervalMs = Math.max(16, Math.round(1000 / fps));
+    wcLoopTimer = setInterval(encodeCurrentFrame, intervalMs);
+    metricState.textContent = `${wcActiveCodecLabel} · Relay`;
+    return true;
+  }
+
+  async function startRelayStream() {
     if (!localStream || !ws || ws.readyState !== WebSocket.OPEN) return;
     closePeerConnection();
     stopRelayStream();
@@ -631,9 +812,20 @@
     prevDiffData = null;
 
     updateBlankUI();
-    metricState.textContent = 'Relay';
     sendJson({ type: 'transport-mode', transport: 'relay' });
     sendJson({ type: 'share-state', sharing: true, transport: 'relay' });
+
+    const startedWc = await tryStartWebCodecsRelay();
+    if (!startedWc && relayActive && localStream && !isIntentionalStop) {
+      startJpegRelayFallback();
+    }
+  }
+
+  function startJpegRelayFallback() {
+    if (!localStream || !ws || ws.readyState !== WebSocket.OPEN) return;
+    activeTransport = 'relay';
+    relayActive = true;
+    metricState.textContent = 'JPEG · Relay';
 
     const pumpFrame = async () => {
       if (!relayActive || !localStream || isIntentionalStop) return;
@@ -873,6 +1065,8 @@
         if (track) await applyLivePresetConstraints(track, selectedPreset);
         if (activeTransport === 'p2p' && videoSender && track) {
           await applyEncodingParams(videoSender, track, selectedPreset);
+        } else if (activeTransport === 'relay' && wcUsingWebCodecs) {
+          startRelayStream();
         }
         sendJson({
           type: 'quality-profile',

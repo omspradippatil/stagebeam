@@ -148,7 +148,60 @@
     return `${base}?${params.toString()}`;
   }
 
-  // Binary relay frame codec: [4B uint32 seq][2B uint16 width][2B uint16 height][image bytes...]
+  // Binary WebCodecs relay frame: [4B 'SBV1'][1B key][3B pad][8B float64 ts][chunk bytes]
+  const WEBCODECS_MAGIC = [0x53, 0x42, 0x56, 0x31];
+  const WEBCODECS_HEADER_BYTES = 16;
+
+  function encodeWebCodecsPacket(isKey, timestampUs, chunkBytes) {
+    const out = new Uint8Array(WEBCODECS_HEADER_BYTES + chunkBytes.length);
+    out[0] = WEBCODECS_MAGIC[0];
+    out[1] = WEBCODECS_MAGIC[1];
+    out[2] = WEBCODECS_MAGIC[2];
+    out[3] = WEBCODECS_MAGIC[3];
+    out[4] = isKey ? 1 : 0;
+    const view = new DataView(out.buffer);
+    view.setFloat64(8, timestampUs, true);
+    out.set(chunkBytes, WEBCODECS_HEADER_BYTES);
+    return out;
+  }
+
+  function isWebCodecsPacket(arrayBuffer) {
+    if (!arrayBuffer || arrayBuffer.byteLength <= WEBCODECS_HEADER_BYTES) return false;
+    const u8 = new Uint8Array(arrayBuffer, 0, 4);
+    return (
+      u8[0] === WEBCODECS_MAGIC[0] &&
+      u8[1] === WEBCODECS_MAGIC[1] &&
+      u8[2] === WEBCODECS_MAGIC[2] &&
+      u8[3] === WEBCODECS_MAGIC[3]
+    );
+  }
+
+  function decodeWebCodecsPacket(arrayBuffer) {
+    if (!isWebCodecsPacket(arrayBuffer)) return null;
+    const u8 = new Uint8Array(arrayBuffer);
+    const view = new DataView(arrayBuffer);
+    return {
+      isKey: u8[4] === 1,
+      timestamp: view.getFloat64(8, true),
+      data: arrayBuffer.slice(WEBCODECS_HEADER_BYTES),
+    };
+  }
+
+  function bytesToBase64(bytes) {
+    let bin = '';
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+    return btoa(bin);
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  // Legacy JPEG/WebP binary relay frame codec: [4B uint32 seq][2B uint16 width][2B uint16 height][image bytes...]
   const RELAY_HEADER_BYTES = 8;
 
   function encodeRelayFrame(seq, width, height, imageBytes) {
@@ -222,5 +275,10 @@
     preferHighQualityVideoCodec,
     encodeRelayFrame,
     decodeRelayFrame,
+    encodeWebCodecsPacket,
+    decodeWebCodecsPacket,
+    isWebCodecsPacket,
+    bytesToBase64,
+    base64ToBytes,
   };
 })();
