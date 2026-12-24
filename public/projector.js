@@ -300,7 +300,7 @@
       relayCtx.drawImage(bitmap, 0, 0);
       bitmap.close();
 
-      if (!isLive || activeTransport !== 'relay') {
+      if (!isLive || activeTransport !== 'relay' || !relayCanvas.classList.contains('is-visible')) {
         setStatus('live', 'Receiving (Cloud Relay)');
         updateLiveView(true, 'relay');
       }
@@ -486,8 +486,10 @@
             closePeerConnection({ keepRelay: true });
             activeTransport = 'relay';
             setStatus('live', 'Receiving (Cloud Relay)');
+            if (isLive) updateLiveView(true, 'relay');
           } else {
             activeTransport = 'p2p';
+            if (isLive && remoteVideo.srcObject) updateLiveView(true, 'p2p');
           }
           break;
 
