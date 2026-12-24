@@ -569,11 +569,11 @@
     });
   }
 
-  async function joinViaPeerJs(code, takeover) {
+  async function joinViaPeerJs(code, takeover, attempt = 0) {
     clearPairingTimers();
     setCodeError('', false);
     connectBtn.disabled = true;
-    setStatus('waiting', 'Connecting…');
+    setStatus('waiting', attempt > 0 ? 'Retrying…' : 'Connecting…');
     connectingCode = code;
 
     try {
@@ -641,14 +641,40 @@
         }
       });
 
-      conn.on('error', () => {
-        if (connectingCode === code) {
+      conn.on('error', (err) => {
+        console.error('[StageBeam] DataConnection error:', err);
+        if (connectingCode !== code) return;
+        const errType = (err && err.type) || 'unknown';
+        const errMsg = (err && err.message) || '';
+
+        if (errType === 'negotiation-failed' && attempt < 1) {
           clearPairingTimers();
-          connectingCode = '';
-          connectBtn.disabled = false;
-          setCodeError('Peer connection error. Verify both PCs are online and retry.', false);
-          setStatus('error', 'Pairing failed');
+          try { conn.close(); } catch {}
+          peerDataConn = null;
+          setStatus('waiting', 'Retrying connection…');
+          setTimeout(() => {
+            if (connectingCode === code && !pairedCode) {
+              joinViaPeerJs(code, takeover, attempt + 1);
+            }
+          }, 900);
+          return;
         }
+
+        clearPairingTimers();
+        connectingCode = '';
+        connectBtn.disabled = false;
+        if (errType === 'negotiation-failed') {
+          setCodeError(
+            'Direct connection blocked (negotiation-failed). Both PCs may be online, but your Wi-Fi, hotspot, VPN, or firewall blocked direct peer-to-peer WebRTC. Try the same Wi-Fi without VPN, or add free TURN credentials (TURN_URL, TURN_USERNAME, TURN_CREDENTIAL) in Vercel Settings.',
+            false
+          );
+        } else {
+          setCodeError(
+            `Peer connection error (${errType})${errMsg ? ': ' + errMsg : ''}. Verify both PCs are online and retry.`,
+            false
+          );
+        }
+        setStatus('error', 'Pairing failed');
       });
 
       // Clear diagnostic timeout (18s instead of 9s)
